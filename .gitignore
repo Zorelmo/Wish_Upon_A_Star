@@ -1,0 +1,13 @@
+# Dataset (too large for Git)
+data/*.csv
+data/*.csv.gz
+data/*.parquet
+
+# Python
+__pycache__/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
