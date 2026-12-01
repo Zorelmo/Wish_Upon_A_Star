@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Wish Upon A Star — Celestial Observatory</title>
+  <title>Wish Upon a Star — Celestial Observatory</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&family=Cinzel:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles.css" />
 
@@ -68,9 +68,16 @@
         </svg>
       </div>
 
-      <!-- Classical Serif Viewport Masthead (Upper-Left, Non-Interactive) -->
+      <!-- Single Stylized Celestial Serif Viewport Masthead (Upper-Left, Non-Interactive) -->
       <div class="viewport-masthead" aria-hidden="true">
         <div class="masthead-title">Wish Upon a Star</div>
+        <div class="masthead-rule">
+          <span class="masthead-line"></span>
+          <svg class="masthead-star" viewBox="0 0 16 16" fill="none">
+            <path d="M8 1L9.3 6.7L15 8L9.3 9.3L8 15L6.7 9.3L1 8L6.7 6.7Z" fill="currentColor" />
+          </svg>
+          <span class="masthead-line masthead-line-short"></span>
+        </div>
       </div>
     </main>
 
@@ -78,11 +85,9 @@
     <header class="topbar" role="banner">
       <div class="topbar-left">
         <div class="brand">
-          <svg class="brand-star" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <svg class="brand-star" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z" fill="currentColor" />
           </svg>
-          <span class="brand-title">WISH UPON A STAR</span>
-          <span class="brand-sep" aria-hidden="true">·</span>
           <span class="brand-sub">SDSS DR17 OBSERVATORY</span>
         </div>
         <div class="target-crumb mono" id="header-crumb" title="SDSS Plate / MJD / Fiber identifier">
@@ -107,28 +112,21 @@
 
         <div class="stepper" role="group" aria-label="Step through catalog">
           <button id="btn-prev" class="btn btn-icon" type="button" title="Previous star ([)" aria-label="Previous star">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
               <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="square" />
             </svg>
           </button>
           <button id="btn-next" class="btn btn-icon" type="button" title="Next star (])" aria-label="Next star">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
               <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="square" />
             </svg>
           </button>
         </div>
 
-        <button id="btn-random" class="btn btn-primary" type="button" title="Select a random star (R)">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 1.5L9.4 6.6L14.5 8L9.4 9.4L8 14.5L6.6 9.4L1.5 8L6.6 6.6Z" fill="currentColor" />
-          </svg>
-          <span>Random Star</span>
-        </button>
-
         <span class="topbar-divider" aria-hidden="true"></span>
 
         <button id="btn-toggle-hr" class="btn btn-subtle" type="button" aria-pressed="true" title="Toggle Hertzsprung–Russell Diagram (H)">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <svg class="ui-ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
             <path d="M2.5 2.5V13.5H13.5" />
             <circle cx="5.2" cy="5.2" r="1.1" fill="currentColor" stroke="none" />
             <circle cx="8.2" cy="8.1" r="1.2" fill="currentColor" stroke="none" />
@@ -143,7 +141,7 @@
         </button>
 
         <button id="btn-toggle-panel" class="btn btn-subtle" type="button" aria-expanded="true" title="Toggle inspector panel (I)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
             <rect x="2" y="2.5" width="12" height="11" rx="1" />
             <line x1="10" y1="2.5" x2="10" y2="13.5" />
           </svg>
@@ -152,11 +150,21 @@
       </div>
     </header>
 
+    <!-- Prominent Bottom-Center "Wish for another star." CTA -->
+    <div id="wish-cta-dock" class="wish-cta-dock">
+      <button id="btn-random" class="btn btn-primary btn-wish-cta" type="button" title="Wish for another random star (R)">
+        <svg class="wish-cta-star" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z" fill="currentColor" />
+        </svg>
+        <span class="wish-cta-label">Wish for another star.</span>
+      </button>
+    </div>
+
     <!-- Expandable & Minimizable Hertzsprung–Russell (H-R) Diagram Widget -->
     <section id="hr-widget" class="hr-widget" aria-label="Hertzsprung-Russell Diagram">
       <!-- Compact Minimized Tab (shown when collapsed) -->
       <button id="btn-hr-restore" class="hr-dock-tab" type="button" title="Open Hertzsprung–Russell Diagram (H)">
-        <svg class="hr-tab-star" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <svg class="hr-tab-star" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z" fill="currentColor" />
         </svg>
         <span class="hr-tab-title">H-R Diagram</span>
@@ -174,19 +182,19 @@
 
         <div class="hr-header">
           <div class="hr-title-group">
-            <svg class="hr-header-star" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <svg class="hr-header-star" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 1L9.4 6.6L15 8L9.4 9.4L8 15L6.6 9.4L1 8L6.6 6.6Z" fill="currentColor" />
             </svg>
             <h2 class="hr-title">Hertzsprung–Russell (H-R) Diagram</h2>
           </div>
           <div class="hr-actions">
             <button id="btn-hr-expand" class="hr-icon-btn" type="button" aria-pressed="false" title="Expand / restore diagram size">
-              <svg id="icon-hr-expand" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+              <svg id="icon-hr-expand" class="ui-ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
                 <path d="M9.5 2.5H13.5V6.5M13.5 2.5L9 7M6.5 13.5H2.5V9.5M2.5 13.5L7 9" />
               </svg>
             </button>
             <button id="btn-hr-minimize" class="hr-icon-btn" type="button" title="Minimize H-R Diagram (H)" aria-label="Minimize H-R Diagram">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+              <svg class="ui-ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
                 <line x1="3" y1="8" x2="13" y2="8" />
               </svg>
             </button>
@@ -208,13 +216,13 @@
               <span>SUN 5,778 K · 1.0 L☉</span>
             </span>
           </div>
-          <div id="hr-hover-readout" class="hr-hover-readout">HOVER PLOT TO PROBE</div>
+          <div id="hr-hover-readout" class="hr-hover-readout">CLICK PLOT TO SELECT NEAREST STAR</div>
         </div>
       </div>
     </section>
 
     <!-- Unobtrusive Viewport HUD (Bottom-Left) -->
-    <div class="viewport-hud" aria-live="polite">
+    <div id="viewport-hud" class="viewport-hud" aria-live="polite">
       <div id="hud-compact-readout" class="hud-compact">
         <div class="hud-compact-title">
           <span id="hud-swatch" class="swatch-dot"></span>
@@ -236,7 +244,7 @@
       </div>
     </div>
 
-    <!-- Subtle Feedback Toast -->
+    <!-- Subtle Feedback Toast (Floats Cleanly Above Bottom-Center CTA) -->
     <div id="toast" class="toast mono" role="status" aria-live="polite"></div>
 
     <!-- Collapsible Right Celestial Instrument Panel -->
@@ -326,21 +334,84 @@
           </div>
 
           <div class="band-strip" id="mag-strip">
-            <div class="band-cell"><span class="band-key mono">u</span><span id="mag-u" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">g</span><span id="mag-g" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">r</span><span id="mag-r" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">i</span><span id="mag-i" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">z</span><span id="mag-z" class="band-val mono">—</span></div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Ultraviolet Band (u · 355 nm) — SDSS dereddened ultraviolet magnitude"
+                 data-tip-title="Ultraviolet Band (u)"
+                 data-tip-sub="λ_eff ≈ 355 nm · SDSS dered_u"
+                 data-tip-desc="Dereddened ultraviolet apparent magnitude; sensitive to hot O/B stars, white dwarfs, and metal-poor atmospheres.">
+              <span class="band-key mono">u</span>
+              <span id="mag-u" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Green Band (g · 469 nm) — SDSS dereddened green optical magnitude"
+                 data-tip-title="Green Band (g)"
+                 data-tip-sub="λ_eff ≈ 469 nm · SDSS dered_g"
+                 data-tip-desc="Dereddened blue-green optical magnitude; anchors primary optical stellar color indices.">
+              <span class="band-key mono">g</span>
+              <span id="mag-g" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Red Band (r · 617 nm) — SDSS dereddened red optical magnitude"
+                 data-tip-title="Red Band (r)"
+                 data-tip-sub="λ_eff ≈ 617 nm · SDSS dered_r"
+                 data-tip-desc="Dereddened red optical magnitude; high signal-to-noise reference band for solar-type and orange stars.">
+              <span class="band-key mono">r</span>
+              <span id="mag-r" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Near-Infrared Band (i · 748 nm) — SDSS dereddened near-infrared magnitude"
+                 data-tip-title="Near-Infrared Band (i)"
+                 data-tip-sub="λ_eff ≈ 748 nm · SDSS dered_i"
+                 data-tip-desc="Dereddened far-red / near-infrared magnitude; tracks cool K, M, and Carbon star emission.">
+              <span class="band-key mono">i</span>
+              <span id="mag-i" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Infrared Band (z · 893 nm) — SDSS dereddened infrared magnitude"
+                 data-tip-title="Infrared Band (z)"
+                 data-tip-sub="λ_eff ≈ 893 nm · SDSS dered_z"
+                 data-tip-desc="Dereddened near-infrared z-band magnitude; essential for detecting ultra-cool M, L, and T brown dwarfs.">
+              <span class="band-key mono">z</span>
+              <span id="mag-z" class="band-val mono">—</span>
+            </div>
           </div>
 
           <div class="sub-header color-sub-header">
             <span>Color Indices (Model Inputs)</span>
           </div>
           <div class="color-strip">
-            <div class="band-cell"><span class="band-key mono">u−g</span><span id="col-ug" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">g−r</span><span id="col-gr" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">r−i</span><span id="col-ri" class="band-val mono">—</span></div>
-            <div class="band-cell"><span class="band-key mono">i−z</span><span id="col-iz" class="band-val mono">—</span></div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Ultraviolet − Green Color Index (u − g)"
+                 data-tip-title="Ultraviolet − Green Index (u − g)"
+                 data-tip-sub="355 nm − 469 nm · Balmer & UV Excess"
+                 data-tip-desc="Measures UV excess and the Balmer jump; strongly separates White Dwarfs, CVs, O/B stars, and A/F dwarfs.">
+              <span class="band-key mono">u−g</span>
+              <span id="col-ug" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Green − Red Color Index (g − r)"
+                 data-tip-title="Green − Red Index (g − r)"
+                 data-tip-sub="469 nm − 617 nm · Optical Temperature"
+                 data-tip-desc="Primary optical effective temperature proxy (negative = hot blue star, positive = cooler yellow/orange/red star).">
+              <span class="band-key mono">g−r</span>
+              <span id="col-gr" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Red − Near-Infrared Color Index (r − i)"
+                 data-tip-title="Red − Near-Infrared Index (r − i)"
+                 data-tip-sub="617 nm − 748 nm · Cool-Star Slope"
+                 data-tip-desc="Remains unsaturated for cool stars where g−r flattens; resolves K, M, and Carbon star subtypes.">
+              <span class="band-key mono">r−i</span>
+              <span id="col-ri" class="band-val mono">—</span>
+            </div>
+            <div class="band-cell has-tip" tabindex="0"
+                 title="Near-Infrared − Infrared Color Index (i − z)"
+                 data-tip-title="Near-Infrared − Infrared Index (i − z)"
+                 data-tip-sub="748 nm − 893 nm · Ultracool / Substellar"
+                 data-tip-desc="Key discriminator for late-M dwarfs and L/T brown dwarfs whose flux peaks in the infrared.">
+              <span class="band-key mono">i−z</span>
+              <span id="col-iz" class="band-val mono">—</span>
+            </div>
           </div>
 
           <dl class="kv-grid compact-grid">
@@ -405,9 +476,30 @@
             <div class="slider-control">
               <div class="slider-top">
                 <label for="slider-bloom">Corona &amp; Bloom</label>
-                <span id="val-bloom" class="mono">1.0×</span>
+                <span id="val-bloom" class="mono">1.00×</span>
               </div>
-              <input id="slider-bloom" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+              <input id="slider-bloom" type="range" min="0" max="2.0" step="0.05" value="1.0" />
+            </div>
+
+            <div class="setting-switch-row">
+              <div class="setting-switch-copy">
+                <span id="label-wish-fx" class="setting-switch-label">Wish Animations</span>
+                <span class="setting-switch-sub">Cinematic stardust reveal on wish &amp; H-R select</span>
+              </div>
+              <button
+                id="btn-wish-fx"
+                class="celestial-switch"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="label-wish-fx"
+                title="Toggle cinematic wish transition effects"
+              >
+                <span class="celestial-switch-track">
+                  <span class="celestial-switch-thumb"></span>
+                </span>
+                <span id="wish-fx-state" class="celestial-switch-state mono">ON</span>
+              </button>
             </div>
 
             <div class="toggle-row">
@@ -430,10 +522,26 @@
       </footer>
     </aside>
 
+    <!-- Cinematic Stardust Wish Transition Overlay -->
+    <div id="wish-overlay" class="wish-overlay hidden" aria-live="polite" aria-hidden="true">
+      <canvas id="wish-particles" class="wish-particles"></canvas>
+      <div class="wish-stage">
+        <div id="wish-text" class="wish-text"></div>
+        <div class="wish-ornament-rule" aria-hidden="true">
+          <span class="wish-ornament-line"></span>
+          <svg class="wish-ornament-star" viewBox="0 0 16 16" fill="none">
+            <path d="M8 1L9.3 6.7L15 8L9.3 9.3L8 15L6.7 9.3L1 8L6.7 6.7Z" fill="currentColor" />
+          </svg>
+          <span class="wish-ornament-line wish-ornament-line-r"></span>
+        </div>
+      </div>
+      <div class="wish-skip-hint mono">CLICK OR PRESS ESC TO SKIP</div>
+    </div>
+
     <!-- Initial Loading Overlay -->
     <div id="loading-overlay" class="loading-overlay">
       <div class="loading-inner">
-        <svg class="loading-star" width="22" height="22" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <svg class="loading-star" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 1L9.4 6.6L15 8L9.4 9.4L8 15L6.6 9.4L1 8L6.6 6.6Z" fill="currentColor" />
         </svg>
         <div class="loading-title">Wish Upon a Star</div>
@@ -450,10 +558,12 @@
           <button id="btn-close-shortcuts" class="btn btn-icon" type="button" aria-label="Close">✕</button>
         </div>
         <dl class="shortcuts-list">
-          <div class="shortcut-row"><dt>Select random star</dt><dd><kbd>R</kbd></dd></div>
+          <div class="shortcut-row"><dt>Wish for another star</dt><dd><kbd>R</kbd></dd></div>
           <div class="shortcut-row"><dt>Previous / Next star</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd></div>
           <div class="shortcut-row"><dt>Focus star # input</dt><dd><kbd>/</kbd></dd></div>
           <div class="shortcut-row"><dt>Toggle H-R Diagram</dt><dd><kbd>H</kbd></dd></div>
+          <div class="shortcut-row"><dt>Select nearest star on H-R</dt><dd><kbd>Click Plot</kbd></dd></div>
+          <div class="shortcut-row"><dt>Skip wish animation</dt><dd><kbd>Esc</kbd></dd></div>
           <div class="shortcut-row"><dt>Pause / Resume simulation</dt><dd><kbd>Space</kbd></dd></div>
           <div class="shortcut-row"><dt>Toggle inspector panel</dt><dd><kbd>I</kbd></dd></div>
           <div class="shortcut-row"><dt>Toggle Sun comparison</dt><dd><kbd>S</kbd></dd></div>
@@ -461,6 +571,13 @@
           <div class="shortcut-row"><dt>Show / Hide shortcuts</dt><dd><kbd>?</kbd></dd></div>
         </dl>
       </div>
+    </div>
+
+    <!-- Instant Celestial Gold Tooltip (SDSS Photometry Bands & Color Indices) -->
+    <div id="ui-tooltip" class="ui-tooltip hidden" role="tooltip">
+      <div id="ui-tooltip-title" class="ui-tooltip-title"></div>
+      <div id="ui-tooltip-sub" class="ui-tooltip-sub mono"></div>
+      <div id="ui-tooltip-desc" class="ui-tooltip-desc"></div>
     </div>
   </div>
 

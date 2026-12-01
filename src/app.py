@@ -39,6 +39,12 @@ UI_DIR = BUNDLE_DIR / "src" / "ui"
 SOLAR_TEFF = 5778.0
 SOLAR_LOGG = 4.438
 
+# H-R diagram visual axis extents (kept in sync with src/ui/hr_diagram.js)
+HR_LOG_T_MAX = math.log10(46000.0)
+HR_LOG_T_MIN = math.log10(2150.0)
+HR_LOG_L_MIN = -4.35
+HR_LOG_L_MAX = 6.35
+
 CLASS_DISPLAY_NAMES = {
     "O": "Blue Superhot Star",
     "B": "Blue-White Star",
@@ -167,14 +173,12 @@ def deterministic_unit_spread(plate, mjd, fiber, idx):
 def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread=0.0):
     """Estimate effective temperature (K) from SDSS colors, subtype digit, and class."""
     if spec_class == "L":
-        # L0 (~2250 K) -> L9 (~1350 K), refined by i-z redness and tiny per-star spread
         base = 2250.0 - 95.0 * subtype_num if subtype_num is not None else 1820.0
         if i_z is not None:
             base += max(-180.0, min(180.0, (1.45 - i_z) * 160.0))
         return float(max(1300.0, min(2350.0, base + spread * 45.0)))
 
     if spec_class == "T":
-        # T0 (~1350 K) -> T8 (~750 K), refined by i-z / r-i color and tiny per-star spread
         base = 1320.0 - 70.0 * subtype_num if subtype_num is not None else 1040.0
         if i_z is not None:
             base += max(-140.0, min(140.0, (1.90 - i_z) * 110.0))
@@ -183,7 +187,6 @@ def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread
         return float(max(720.0, min(1380.0, base + spread * 35.0)))
 
     if spec_class == "CARBON":
-        # Carbon stars span roughly 2400 K - 3700 K depending on redness (g-r, r-i)
         base = 3150.0
         if g_r is not None:
             base -= max(-450.0, min(550.0, (g_r - 1.6) * 320.0))
@@ -192,12 +195,10 @@ def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread
         return float(max(2350.0, min(3750.0, base + spread * 65.0)))
 
     if spec_class == "O":
-        # O2 (~44,000 K) -> O9 (~30,500 K); for 'OB' templates use g-r smoothly
         if subtype_num is not None:
             base = 46000.0 - 1750.0 * subtype_num
         else:
             gr_val = g_r if g_r is not None else -0.30
-            # Bluer (more negative g-r) -> hotter O star
             base = 32500.0 + max(-5500.0, min(9500.0, (-0.30 - gr_val) * 16000.0))
         return float(max(26500.0, min(44000.0, base + spread * 750.0)))
 
@@ -209,7 +210,6 @@ def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread
         }.get(spec_class, SOLAR_TEFF)
         return float(base * (1.0 + 0.03 * spread))
 
-    # For cool M stars, r-i tracks temperature better than saturated g-r
     if spec_class == "M" and r_i is not None and r_i > 0.5:
         teff = 4050.0 - 520.0 * min(r_i, 2.8)
         return float(max(2550.0, min(3900.0, teff + spread * 35.0)))
@@ -220,7 +220,6 @@ def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread
     teff = 4600.0 * (1.0 / denom1 + 1.0 / denom2)
 
     if spec_class == "WD":
-        # Hot blue WDs vs cooler WDs mapped continuously from g-r
         wd_t = 14500.0 + max(-7500.0, min(17500.0, (-0.10 - g_r) * 26000.0))
         return float(max(6800.0, min(33000.0, 0.55 * wd_t + 0.45 * teff * 1.15 + spread * 350.0)))
     if spec_class == "CV":
@@ -258,7 +257,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
                                    g_r=None, r_i=None, spread=0.0):
     """Estimate R/R_sun and L/L_sun across all 13 classes with realistic per-star variation."""
     if spec_class == "WD":
-        # White dwarfs range ~0.008 - 0.022 R_sun; hotter/younger WDs are slightly inflated
         t_term = (max(6500.0, min(34000.0, teff)) - 14000.0) / 20000.0
         radius = 0.0132 * (1.0 + 0.24 * t_term + 0.16 * spread)
         radius = float(max(0.008, min(0.022, radius)))
@@ -266,7 +264,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
         return radius, float(lum), False
 
     if spec_class == "L":
-        # L brown dwarfs span ~0.084 - 0.128 R_sun; warmer early-L are slightly larger
         t_norm = (teff - 1800.0) / 500.0
         radius = 0.104 * (1.0 + 0.13 * t_norm + 0.07 * spread)
         radius = float(max(0.082, min(0.132, radius)))
@@ -274,7 +271,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
         return radius, float(lum), False
 
     if spec_class == "T":
-        # T brown dwarfs span ~0.074 - 0.108 R_sun; cooler late-T contract slightly
         t_norm = (teff - 1050.0) / 350.0
         radius = 0.090 * (1.0 + 0.11 * t_norm + 0.07 * spread)
         radius = float(max(0.072, min(0.112, radius)))
@@ -282,7 +278,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
         return radius, float(lum), False
 
     if spec_class == "CV":
-        # Representative compact binary / inner disk photospheric scale (~0.11 - 0.28 R_sun)
         t_norm = (teff - 14000.0) / 10000.0
         radius = 0.18 * (1.0 + 0.28 * t_norm + 0.14 * spread)
         radius = float(max(0.10, min(0.30, radius)))
@@ -295,7 +290,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
     }.get(spec_class, 1.1)
 
     if logg is None:
-        # Modulate fallback radius by temperature, subtype digit, and redness so stars vary naturally
         ref_r, ref_teff, exp = {
             "O": (10.5, 33000.0, 1.35),
             "B": (3.6, 15000.0, 0.95),
@@ -304,7 +298,7 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
             "G": (1.00, 5778.0, 0.75),
             "K": (0.78, 4450.0, 0.75),
             "M": (0.38, 3300.0, 1.10),
-            "CARBON": (72.0, 3050.0, -1.35),  # cooler/redder AGB carbon giants are larger
+            "CARBON": (72.0, 3050.0, -1.35),
             "OTHER": (1.20, 5778.0, 0.85),
         }.get(spec_class, (1.0, SOLAR_TEFF, 0.8))
 
@@ -312,7 +306,6 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
         radius = ref_r * ratio
 
         if spec_class == "O" and subtype_num is not None:
-            # Blend with O-subtype sequence: O2 (~16 R_sun) -> O9 (~7.4 R_sun)
             sub_r = max(6.8, 18.0 - 1.15 * subtype_num)
             radius = 0.55 * sub_r + 0.45 * radius
 
@@ -337,10 +330,229 @@ def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
     return radius, lum, True
 
 
+def compute_catalog_hr_arrays(df: pd.DataFrame):
+    """Vectorized computation of (log10(Teff), log10(L/L_sun)) for every row in df.
+
+    Matches _serialize_star() physics closely so clicking anywhere on the H-R diagram
+    instantaneously finds the exact nearest catalog star even on 800k+ row datasets.
+    """
+    n = len(df)
+    spec = df["spec_class"].astype(str).to_numpy()
+
+    g = pd.to_numeric(df["g"], errors="coerce").to_numpy(dtype=np.float64) if "g" in df.columns else np.full(n, np.nan)
+    r = pd.to_numeric(df["r"], errors="coerce").to_numpy(dtype=np.float64) if "r" in df.columns else np.full(n, np.nan)
+    i_mag = pd.to_numeric(df["i"], errors="coerce").to_numpy(dtype=np.float64) if "i" in df.columns else np.full(n, np.nan)
+    z = pd.to_numeric(df["z"], errors="coerce").to_numpy(dtype=np.float64) if "z" in df.columns else np.full(n, np.nan)
+
+    g_r = g - r
+    r_i = r - i_mag
+    i_z = i_mag - z
+
+    teff_meas = (
+        pd.to_numeric(df["teffadop"], errors="coerce").to_numpy(dtype=np.float64)
+        if "teffadop" in df.columns
+        else np.full(n, np.nan)
+    )
+    logg = (
+        pd.to_numeric(df["loggadop"], errors="coerce").to_numpy(dtype=np.float64)
+        if "loggadop" in df.columns
+        else np.full(n, np.nan)
+    )
+    valid_logg = np.isfinite(logg) & (logg > -100.0)
+
+    # Extract numeric subtype where available (vectorized regex)
+    if "subclass" in df.columns:
+        sub_s = df["subclass"].astype(str).str.strip().str.upper()
+        sub_num = pd.to_numeric(sub_s.str.extract(r"^[OBAFGKMLT](\d(?:\.\d)?)", expand=False), errors="coerce").to_numpy(dtype=np.float64)
+    else:
+        sub_num = np.full(n, np.nan)
+
+    # Deterministic unit spread in [-1, 1] matching deterministic_unit_spread()
+    p_arr = pd.to_numeric(df["plate"], errors="coerce").fillna(0).to_numpy(dtype=np.int64) if "plate" in df.columns else np.zeros(n, dtype=np.int64)
+    m_arr = pd.to_numeric(df["mjd"], errors="coerce").fillna(0).to_numpy(dtype=np.int64) if "mjd" in df.columns else np.zeros(n, dtype=np.int64)
+    f_arr = pd.to_numeric(df["fiberid"], errors="coerce").fillna(0).to_numpy(dtype=np.int64) if "fiberid" in df.columns else np.arange(n, dtype=np.int64)
+    idx_arr = np.arange(n, dtype=np.int64)
+    h = (p_arr * 73856093) ^ (m_arr * 19349663) ^ (f_arr * 83492791) ^ (idx_arr * 2654435761)
+    h = ((h >> 16) ^ h) & 0xFFFFFFFF
+    spread = (h / 2147483647.5) - 1.0
+
+    # --- Step 1: Effective Temperature ---
+    # Default Ballesteros-style color-Teff estimate
+    gr_safe = np.where(np.isfinite(g_r), g_r, 0.45)
+    bv = 0.98 * gr_safe + 0.22
+    denom1 = np.maximum(0.22, 0.92 * bv + 1.70)
+    denom2 = np.maximum(0.14, 0.92 * bv + 0.62)
+    teff_ball = 4600.0 * (1.0 / denom1 + 1.0 / denom2)
+    teff_est = np.clip(teff_ball + spread * 40.0, 2600.0, 34000.0)
+
+    # Fallback defaults when g-r is NaN
+    default_teff_map = {
+        "B": 15000.0, "A": 8600.0, "F": 6400.0, "G": 5650.0,
+        "K": 4450.0, "M": 3300.0, "WD": 16000.0, "CV": 14000.0,
+    }
+    nan_gr = ~np.isfinite(g_r)
+    if np.any(nan_gr):
+        for cls_k, val in default_teff_map.items():
+            msk = nan_gr & (spec == cls_k)
+            teff_est[msk] = val * (1.0 + 0.03 * spread[msk])
+
+    # Cool M stars using r-i
+    m_ri = (spec == "M") & np.isfinite(r_i) & (r_i > 0.5)
+    if np.any(m_ri):
+        teff_est[m_ri] = np.clip(4050.0 - 520.0 * np.minimum(r_i[m_ri], 2.8) + spread[m_ri] * 35.0, 2550.0, 3900.0)
+
+    # WD
+    m_wd = (spec == "WD") & np.isfinite(g_r)
+    if np.any(m_wd):
+        wd_t = 14500.0 + np.clip((-0.10 - g_r[m_wd]) * 26000.0, -7500.0, 17500.0)
+        teff_est[m_wd] = np.clip(0.55 * wd_t + 0.45 * teff_ball[m_wd] * 1.15 + spread[m_wd] * 350.0, 6800.0, 33000.0)
+
+    # CV
+    m_cv = (spec == "CV") & np.isfinite(g_r)
+    if np.any(m_cv):
+        cv_t = 13500.0 + np.clip((0.05 - g_r[m_cv]) * 16000.0, -5000.0, 12500.0)
+        teff_est[m_cv] = np.clip(0.55 * cv_t + 0.45 * teff_ball[m_cv] * 1.1 + spread[m_cv] * 300.0, 7500.0, 28000.0)
+
+    # O stars
+    m_o = spec == "O"
+    if np.any(m_o):
+        o_sub = sub_num[m_o]
+        o_gr = np.where(np.isfinite(g_r[m_o]), g_r[m_o], -0.30)
+        o_base = np.where(
+            np.isfinite(o_sub),
+            46000.0 - 1750.0 * o_sub,
+            32500.0 + np.clip((-0.30 - o_gr) * 16000.0, -5500.0, 9500.0),
+        )
+        teff_est[m_o] = np.clip(o_base + spread[m_o] * 750.0, 26500.0, 44000.0)
+
+    # CARBON
+    m_c = spec == "CARBON"
+    if np.any(m_c):
+        c_base = np.full(int(m_c.sum()), 3150.0)
+        c_gr = g_r[m_c]
+        c_ri = r_i[m_c]
+        c_base -= np.where(np.isfinite(c_gr), np.clip((c_gr - 1.6) * 320.0, -450.0, 550.0), 0.0)
+        c_base -= np.where(np.isfinite(c_ri), np.clip((c_ri - 0.7) * 220.0, -250.0, 250.0), 0.0)
+        teff_est[m_c] = np.clip(c_base + spread[m_c] * 65.0, 2350.0, 3750.0)
+
+    # L brown dwarfs
+    m_l = spec == "L"
+    if np.any(m_l):
+        l_sub = sub_num[m_l]
+        l_iz = i_z[m_l]
+        l_base = np.where(np.isfinite(l_sub), 2250.0 - 95.0 * l_sub, 1820.0)
+        l_base += np.where(np.isfinite(l_iz), np.clip((1.45 - l_iz) * 160.0, -180.0, 180.0), 0.0)
+        teff_est[m_l] = np.clip(l_base + spread[m_l] * 45.0, 1300.0, 2350.0)
+
+    # T brown dwarfs
+    m_t = spec == "T"
+    if np.any(m_t):
+        t_sub = sub_num[m_t]
+        t_iz = i_z[m_t]
+        t_ri = r_i[m_t]
+        t_base = np.where(np.isfinite(t_sub), 1320.0 - 70.0 * t_sub, 1040.0)
+        t_adj = np.where(
+            np.isfinite(t_iz),
+            np.clip((1.90 - t_iz) * 110.0, -140.0, 140.0),
+            np.where(np.isfinite(t_ri), np.clip((2.10 - t_ri) * 90.0, -120.0, 120.0), 0.0),
+        )
+        teff_est[m_t] = np.clip(t_base + t_adj + spread[m_t] * 35.0, 720.0, 1380.0)
+
+    # Use measured SDSS sppParams Teff where trusted
+    untrusted = np.isin(spec, ["L", "T", "WD", "CV", "O", "CARBON"])
+    trust_teff = np.isfinite(teff_meas) & (teff_meas > 0.0) & (~untrusted)
+    teff = np.where(trust_teff, teff_meas, teff_est)
+
+    # --- Step 2: Radius & Luminosity ---
+    radius = np.ones(n, dtype=np.float64)
+    lum_mult = np.ones(n, dtype=np.float64)
+
+    base_mass_map = {
+        "O": 22.0, "B": 5.5, "A": 2.0, "F": 1.35,
+        "G": 1.0, "K": 0.76, "M": 0.38, "CARBON": 2.2, "OTHER": 1.2,
+    }
+    ref_map = {
+        "O": (10.5, 33000.0, 1.35),
+        "B": (3.6, 15000.0, 0.95),
+        "A": (1.75, 8600.0, 0.85),
+        "F": (1.30, 6400.0, 0.80),
+        "G": (1.00, 5778.0, 0.75),
+        "K": (0.78, 4450.0, 0.75),
+        "M": (0.38, 3300.0, 1.10),
+        "CARBON": (72.0, 3050.0, -1.35),
+        "OTHER": (1.20, 5778.0, 0.85),
+    }
+
+    # Stars with valid logg (excluding exotic overrides)
+    exotic = np.isin(spec, ["WD", "L", "T", "CV"])
+    has_g = valid_logg & (~exotic)
+    if np.any(has_g):
+        mass = np.full(n, 1.1, dtype=np.float64)
+        for cls_k, mval in base_mass_map.items():
+            mass[spec == cls_k] = mval
+        mass = np.where(logg < 3.5, np.maximum(mass, 1.6), mass)
+        mass = np.where(logg < 1.5, np.maximum(mass, 8.0), mass)
+        g_ratio = np.power(10.0, np.clip(logg - SOLAR_LOGG, -6.0, 6.0))
+        r_g = np.clip(np.sqrt(mass / np.maximum(g_ratio, 1e-6)), 0.15, 350.0)
+        radius[has_g] = r_g[has_g]
+
+    # Stars without valid logg (excluding exotic overrides)
+    no_g = (~valid_logg) & (~exotic)
+    if np.any(no_g):
+        ref_r = np.ones(n, dtype=np.float64)
+        ref_t = np.full(n, SOLAR_TEFF, dtype=np.float64)
+        ref_e = np.full(n, 0.8, dtype=np.float64)
+        for cls_k, (rr, rt, rexp) in ref_map.items():
+            msk = spec == cls_k
+            ref_r[msk] = rr
+            ref_t[msk] = rt
+            ref_e[msk] = rexp
+        ratio = np.clip(np.power(np.maximum(teff, 500.0) / ref_t, ref_e), 0.55, 2.1)
+        r_ng = ref_r * ratio
+
+        o_ng = no_g & (spec == "O") & np.isfinite(sub_num)
+        if np.any(o_ng):
+            sub_r = np.maximum(6.8, 18.0 - 1.15 * sub_num[o_ng])
+            r_ng[o_ng] = 0.55 * sub_r + 0.45 * r_ng[o_ng]
+
+        c_ng = no_g & (spec == "CARBON") & np.isfinite(r_i)
+        if np.any(c_ng):
+            r_ng[c_ng] *= np.clip(1.0 + 0.25 * (r_i[c_ng] - 0.7), 0.75, 1.45)
+
+        r_ng = np.clip(r_ng * (1.0 + 0.08 * spread), 0.14, 320.0)
+        radius[no_g] = r_ng[no_g]
+
+    # Exotic overrides: WD, L, T, CV
+    wd_all = spec == "WD"
+    if np.any(wd_all):
+        t_term = (np.clip(teff[wd_all], 6500.0, 34000.0) - 14000.0) / 20000.0
+        radius[wd_all] = np.clip(0.0132 * (1.0 + 0.24 * t_term + 0.16 * spread[wd_all]), 0.008, 0.022)
+
+    l_all = spec == "L"
+    if np.any(l_all):
+        t_norm = (teff[l_all] - 1800.0) / 500.0
+        radius[l_all] = np.clip(0.104 * (1.0 + 0.13 * t_norm + 0.07 * spread[l_all]), 0.082, 0.132)
+
+    t_all = spec == "T"
+    if np.any(t_all):
+        t_norm = (teff[t_all] - 1050.0) / 350.0
+        radius[t_all] = np.clip(0.090 * (1.0 + 0.11 * t_norm + 0.07 * spread[t_all]), 0.072, 0.112)
+
+    cv_all = spec == "CV"
+    if np.any(cv_all):
+        t_norm = (teff[cv_all] - 14000.0) / 10000.0
+        radius[cv_all] = np.clip(0.18 * (1.0 + 0.28 * t_norm + 0.14 * spread[cv_all]), 0.10, 0.30)
+        lum_mult[cv_all] = 3.5
+
+    lum = (radius ** 2) * np.power(teff / SOLAR_TEFF, 4.0) * lum_mult
+    log_teff = np.log10(np.maximum(teff, 100.0))
+    log_lum = np.log10(np.maximum(lum, 1e-8))
+    return log_teff, log_lum
+
+
 def kelvin_to_rgb(kelvin, spec_class=None):
     """Approximate sRGB color [0..1] for stellar and substellar temperatures."""
     if spec_class == "T" or kelvin < 1350.0:
-        # Methane-absorbed optical/near-IR deep magenta-crimson glow
         rgb = [0.58, 0.18, 0.34]
         return rgb, "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
     if spec_class == "L" or kelvin < 2200.0:
@@ -423,10 +635,70 @@ class StarObservatoryAPI:
         self.thresholds = None
         self.df = None
         self.size_keys = None
+        self._hr_log_teff = None
+        self._hr_log_lum = None
+        self._hr_sample_points = []
         self.rng = np.random.default_rng()
         self._lock = threading.Lock()
         self._ready = False
         self._error = None
+
+    def _build_hr_sample_points(self, max_points=2200):
+        """Build a stratified sample of real catalog stars inside the H-R plot window."""
+        in_bounds = (
+            np.isfinite(self._hr_log_teff)
+            & np.isfinite(self._hr_log_lum)
+            & (self._hr_log_teff >= HR_LOG_T_MIN)
+            & (self._hr_log_teff <= HR_LOG_T_MAX)
+            & (self._hr_log_lum >= HR_LOG_L_MIN)
+            & (self._hr_log_lum <= HR_LOG_L_MAX)
+        )
+        valid_idx = np.flatnonzero(in_bounds)
+        if len(valid_idx) == 0:
+            return []
+
+        sample_rng = np.random.default_rng(20261201)
+        spec_arr = self.df["spec_class"].to_numpy()
+        chosen = []
+
+        # Stratify by (spec_class, size_key) so rare evolutionary groups (O, B, Supergiants,
+        # Giants, White Dwarfs, Carbon, CV) are well represented alongside Main Sequence stars.
+        buckets = {}
+        for idx in valid_idx:
+            key = (str(spec_arr[idx]), str(self.size_keys[idx]))
+            buckets.setdefault(key, []).append(int(idx))
+
+        # Proportional-with-floor allocation per bucket
+        n_buckets = max(1, len(buckets))
+        base_quota = max(18, min(95, max_points // n_buckets))
+        overflow_pool = []
+
+        for key, members in buckets.items():
+            arr = np.array(members, dtype=np.int64)
+            # Prioritize Supergiants, Giants, WD, O, B so evolutionary branches are crisp
+            boost = 1.6 if key[1] in ("SUPERGIANT", "GIANT", "WHITE_DWARF") or key[0] in ("O", "B") else 1.0
+            take = min(len(arr), int(round(base_quota * boost)))
+            if len(arr) <= take:
+                chosen.extend(arr.tolist())
+            else:
+                sel = sample_rng.choice(arr, size=take, replace=False)
+                chosen.extend(sel.tolist())
+                if len(chosen) < max_points:
+                    overflow_pool.append(arr)
+
+        if len(chosen) > max_points:
+            chosen = sample_rng.choice(np.array(chosen, dtype=np.int64), size=max_points, replace=False).tolist()
+
+        # Compact [logT, logL, star_index] triples
+        points = [
+            [
+                round(float(self._hr_log_teff[i]), 4),
+                round(float(self._hr_log_lum[i]), 4),
+                int(i),
+            ]
+            for i in chosen
+        ]
+        return points
 
     def initialize(self):
         """Load trained model, optional thresholds, and SDSS DR17 catalog."""
@@ -493,12 +765,15 @@ class StarObservatoryAPI:
                 keys[valid & (logg_arr >= 3.5) & (logg_arr < 4.0)] = "SUBGIANT"
                 keys[valid & (logg_arr >= 1.5) & (logg_arr < 3.5)] = "GIANT"
                 keys[valid & (logg_arr < 1.5)] = "SUPERGIANT"
-                # Carbon stars without logg default to Giant; exotic classes override
                 keys[(~valid) & (spec_arr == "CARBON")] = "GIANT"
                 keys[spec_arr == "WD"] = "WHITE_DWARF"
                 keys[(spec_arr == "L") | (spec_arr == "T")] = "BROWN_DWARF"
                 keys[spec_arr == "CV"] = "COMPACT_BINARY"
                 self.size_keys = keys
+
+                # Precompute H-R diagram coordinates for fast click-to-select & real catalog scatter
+                self._hr_log_teff, self._hr_log_lum = compute_catalog_hr_arrays(self.df)
+                self._hr_sample_points = self._build_hr_sample_points(max_points=2200)
 
                 self._ready = True
                 self._error = None
@@ -541,6 +816,7 @@ class StarObservatoryAPI:
                 "data_file": self.data_path.name,
                 "max_mag_err": self.max_mag_err,
                 "err_bands": self.err_bands,
+                "hr_points": self._hr_sample_points,
             },
             "model": {
                 "file": self.model_path.name,
@@ -582,24 +858,107 @@ class StarObservatoryAPI:
             }
         return {"ok": True, "star": self._serialize_star(idx)}
 
-    def get_random_star(self, class_filter="ALL", size_filter="ALL", exclude_index=None):
+    def get_nearest_hr_star(self, target_teff, target_lum):
+        """Find and return the catalog star visually closest to (target_teff, target_lum) on the H-R diagram."""
+        if not self._ready:
+            return {"ok": False, "error": "Catalog not ready."}
+        try:
+            t_val = float(target_teff)
+            l_val = float(target_lum)
+        except (ValueError, TypeError):
+            return {"ok": False, "error": "Invalid H-R coordinates."}
+
+        if not (math.isfinite(t_val) and math.isfinite(l_val)) or t_val <= 0 or l_val <= 0:
+            return {"ok": False, "error": "H-R coordinates must be positive finite numbers."}
+
+        target_log_t = math.log10(t_val)
+        target_log_l = math.log10(l_val)
+
+        # Normalize by the H-R plot axis spans so nearest = visually closest on screen
+        t_span = HR_LOG_T_MAX - HR_LOG_T_MIN
+        l_span = HR_LOG_L_MAX - HR_LOG_L_MIN
+
+        dx = (self._hr_log_teff - target_log_t) / t_span
+        dy = (self._hr_log_lum - target_log_l) / l_span
+        dist2 = dx * dx + dy * dy
+
+        # Prefer stars inside the plotted H-R domain unless none exist
+        in_plot = (
+            (self._hr_log_teff >= HR_LOG_T_MIN - 0.05)
+            & (self._hr_log_teff <= HR_LOG_T_MAX + 0.05)
+            & (self._hr_log_lum >= HR_LOG_L_MIN - 0.25)
+            & (self._hr_log_lum <= HR_LOG_L_MAX + 0.25)
+        )
+        if np.any(in_plot):
+            masked_dist2 = np.where(in_plot & np.isfinite(dist2), dist2, np.inf)
+        else:
+            masked_dist2 = np.where(np.isfinite(dist2), dist2, np.inf)
+
+        best_idx = int(np.argmin(masked_dist2))
+        if not math.isfinite(float(masked_dist2[best_idx])):
+            return {"ok": False, "error": "No valid star found near that H-R location."}
+
+        return {
+            "ok": True,
+            "star": self._serialize_star(best_idx),
+            "distance": float(math.sqrt(float(masked_dist2[best_idx]))),
+        }
+
+    def get_random_star(
+        self,
+        class_filter="ALL",
+        size_filter="ALL",
+        exclude_index=None,
+        exclude_class=None,
+    ):
         if not self._ready:
             return {"ok": False, "error": "Catalog not ready."}
         candidates = self._filtered_indices(class_filter, size_filter)
-        if len(candidates) == 0:
+        total_matches = int(len(candidates))
+        if total_matches == 0:
             return {
                 "ok": False,
                 "error": f"No stars match Class={class_filter} and Size={size_filter}.",
             }
-        if exclude_index is not None and len(candidates) > 1:
-            candidates_filtered = candidates[candidates != int(exclude_index)]
-            if len(candidates_filtered) > 0:
-                candidates = candidates_filtered
-        chosen = int(self.rng.choice(candidates))
+
+        # Resolve previous star's spectral class for no-consecutive-repeat rule
+        prev_class = str(exclude_class) if exclude_class else None
+        exclude_idx_int = None
+        if exclude_index is not None:
+            try:
+                exclude_idx_int = int(exclude_index)
+            except (ValueError, TypeError):
+                exclude_idx_int = None
+            if prev_class is None and exclude_idx_int is not None and 0 <= exclude_idx_int < len(self.df):
+                prev_class = str(self.df["spec_class"].iloc[exclude_idx_int])
+
+        # Two-stage class-balanced sampling whenever multiple spectral classes exist
+        # in the filtered candidate pool (e.g., class_filter == "ALL" or multi-class sizes).
+        spec_arr = self.df["spec_class"].to_numpy()
+        cand_classes = spec_arr[candidates]
+        unique_classes = np.unique(cand_classes)
+
+        if len(unique_classes) > 1:
+            eligible_classes = unique_classes
+            if prev_class is not None:
+                other_classes = unique_classes[unique_classes != prev_class]
+                if len(other_classes) > 0:
+                    eligible_classes = other_classes
+            chosen_class = str(self.rng.choice(eligible_classes))
+            pool = candidates[cand_classes == chosen_class]
+        else:
+            pool = candidates
+
+        if exclude_idx_int is not None and len(pool) > 1:
+            pool_filtered = pool[pool != exclude_idx_int]
+            if len(pool_filtered) > 0:
+                pool = pool_filtered
+
+        chosen = int(self.rng.choice(pool))
         return {
             "ok": True,
             "star": self._serialize_star(chosen),
-            "match_count": int(len(candidates)),
+            "match_count": total_matches,
         }
 
     def step_star(self, current_index, delta, class_filter="ALL", size_filter="ALL"):
@@ -664,9 +1023,6 @@ class StarObservatoryAPI:
         spread = deterministic_unit_spread(plate_id, mjd_id, fiber_id, idx)
 
         teff_measured = _safe_float(row.get("teffadop"), min_valid=0.0)
-        # Always derive physical properties & 3D rendering from the star's real SDSS class
-        # (true_cls), never from a potentially mismatched model prediction (pred_cls).
-        # SEGUE sppParams Teff is unreliable for ultra-cool L/T, WD, CV, and O templates.
         trust_teff = (
             teff_measured is not None
             and true_cls not in ("L", "T", "WD", "CV", "O", "CARBON")
