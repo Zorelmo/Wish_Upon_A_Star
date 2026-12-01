@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wish Upon A Star — SDSS DR17 Observatory</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-bleed 3D Observatory Viewport -->
+    <main id="viewport-container" class="viewport" aria-label="3D Star Visualization">
+      <canvas id="star-canvas"></canvas>
+      <div id="star-labels" class="star-labels" aria-hidden="true">
+        <div id="label-primary" class="star-label mono hidden">
+          <span id="label-primary-text" class="star-label-text">#0</span>
+          <span class="star-label-stem"></span>
+        </div>
+        <div id="label-sun" class="star-label star-label-sun mono hidden">
+          <span class="star-label-text">Sun</span>
+          <span class="star-label-stem"></span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Discreet Top Application Header -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-title">WISH UPON A STAR</span>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-sub">SDSS DR17</span>
+        </div>
+        <div class="target-crumb mono" id="header-crumb" title="SDSS Plate / MJD / Fiber identifier">
+          INITIALIZING CATALOG…
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <form id="index-form" class="index-picker" autocomplete="off">
+          <label for="star-index-input" class="index-prefix mono">#</label>
+          <input
+            id="star-index-input"
+            class="index-input mono"
+            type="text"
+            inputmode="numeric"
+            placeholder="0"
+            aria-label="Star catalog number"
+            title="Jump to catalog index (/)"
+          />
+          <button type="submit" class="btn btn-subtle" title="Load star by index">Go</button>
+        </form>
+
+        <div class="stepper" role="group" aria-label="Step through catalog">
+          <button id="btn-prev" class="btn btn-icon" type="button" title="Previous star ([)" aria-label="Previous star">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="square" />
+            </svg>
+          </button>
+          <button id="btn-next" class="btn btn-icon" type="button" title="Next star (])" aria-label="Next star">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="square" />
+            </svg>
+          </button>
+        </div>
+
+        <button id="btn-random" class="btn btn-primary" type="button" title="Select a random star (R)">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2 5h2.5l6.5 6H14M11.5 8.5L14 11l-2.5 2.5M2 11h2.5l1.8-1.7M9.7 6.7L11 5h3M11.5 2.5L14 5l-2.5 2.5" stroke-linecap="square" />
+          </svg>
+          <span>Random Star</span>
+        </button>
+
+        <span class="topbar-divider" aria-hidden="true"></span>
+
+        <button id="btn-shortcuts" class="btn btn-icon" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          <span class="mono">?</span>
+        </button>
+
+        <button id="btn-toggle-panel" class="btn btn-subtle" type="button" aria-expanded="true" title="Toggle inspector panel (I)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2.5" width="12" height="11" rx="1" />
+            <line x1="10" y1="2.5" x2="10" y2="13.5" />
+          </svg>
+          <span id="toggle-panel-label">Hide Panel</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Unobtrusive Viewport HUD (Bottom-Left) -->
+    <div class="viewport-hud" aria-live="polite">
+      <div id="hud-compact-readout" class="hud-compact">
+        <div class="hud-compact-title">
+          <span id="hud-swatch" class="swatch-dot"></span>
+          <span id="hud-class-label">Class —</span>
+          <span class="hud-sep">·</span>
+          <span id="hud-size-label">—</span>
+        </div>
+        <div id="hud-meta-line" class="hud-compact-sub mono">—</div>
+      </div>
+
+      <div class="hud-status-bar">
+        <button id="btn-hud-play" class="hud-action mono" type="button" title="Pause or resume simulation (Space)">
+          <span id="sim-indicator" class="status-dot running"></span>
+          <span id="sim-status-text">SIMULATION LIVE</span>
+        </button>
+        <span class="hud-sep">·</span>
+        <span id="hud-scale-readout" class="mono">SCALE —</span>
+        <span id="hud-sun-note" class="hud-sun-note mono hidden">· SUN REF 1.00 R☉ (LOG SCALE)</span>
+      </div>
+    </div>
+
+    <!-- Subtle Feedback Toast -->
+    <div id="toast" class="toast mono" role="status" aria-live="polite"></div>
+
+    <!-- Collapsible Right Instrument Panel -->
+    <aside id="inspector" class="inspector" aria-label="Star telemetry and simulation controls">
+      <div class="inspector-scroll">
+
+        <!-- 1. Classification Hero -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Spectral Classification</h2>
+            <span id="truth-badge" class="truth-tag mono">—</span>
+          </div>
+
+          <div class="classification-hero">
+            <div class="class-glyph-block">
+              <span id="star-color-bar" class="color-bar" aria-hidden="true"></span>
+              <div>
+                <div class="class-glyph-row">
+                  <span id="val-pred-class" class="class-glyph mono">—</span>
+                  <span class="class-suffix">TYPE</span>
+                </div>
+                <div id="val-confidence" class="confidence-sub mono">Confidence —</div>
+              </div>
+            </div>
+
+            <div class="size-block">
+              <div class="size-label-caption">Size Class</div>
+              <div id="val-size-label" class="size-value">—</div>
+              <div id="val-size-sub" class="size-sub mono">Luminosity Class —</div>
+            </div>
+          </div>
+
+          <!-- Per-Class Probability Bars -->
+          <div class="prob-block">
+            <div class="sub-header">
+              <span>Model Probabilities</span>
+              <span id="model-caption" class="mono">—</span>
+            </div>
+            <div id="prob-bars" class="prob-bars"></div>
+          </div>
+        </section>
+
+        <!-- 2. Physical Properties -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Physical Properties</h2>
+            <span id="teff-source-note" class="section-meta mono">—</span>
+          </div>
+
+          <dl class="kv-grid">
+            <div class="kv-row" title="Surface effective temperature">
+              <dt>Temperature (T<sub>eff</sub>)</dt>
+              <dd id="val-teff" class="mono">—</dd>
+            </div>
+            <div class="kv-row" title="Logarithmic surface gravity in cm/s² (determines size class)">
+              <dt>Surface Gravity (log g)</dt>
+              <dd id="val-logg" class="mono">—</dd>
+            </div>
+            <div class="kv-row" title="Iron abundance relative to the Sun">
+              <dt>Metallicity ([Fe/H])</dt>
+              <dd id="val-feh" class="mono">—</dd>
+            </div>
+            <div class="kv-row" title="Estimated stellar radius derived from log g and representative mass">
+              <dt>Est. Radius</dt>
+              <dd id="val-radius" class="mono">—</dd>
+            </div>
+            <div class="kv-row" title="Bolometric luminosity estimated via Stefan–Boltzmann law">
+              <dt>Est. Luminosity</dt>
+              <dd id="val-luminosity" class="mono">—</dd>
+            </div>
+            <div class="kv-row" title="Median spectroscopic signal-to-noise ratio in SDSS DR17">
+              <dt>Spectrum S/N</dt>
+              <dd id="val-sn" class="mono">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- 3. Photometry & Coordinates -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>SDSS Photometry</h2>
+            <span class="section-meta mono">DEREDDENED MAG</span>
+          </div>
+
+          <div class="band-strip" id="mag-strip">
+            <div class="band-cell"><span class="band-key mono">u</span><span id="mag-u" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">g</span><span id="mag-g" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">r</span><span id="mag-r" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">i</span><span id="mag-i" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">z</span><span id="mag-z" class="band-val mono">—</span></div>
+          </div>
+
+          <div class="sub-header color-sub-header">
+            <span>Color Indices (Model Inputs)</span>
+          </div>
+          <div class="color-strip">
+            <div class="band-cell"><span class="band-key mono">u−g</span><span id="col-ug" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">g−r</span><span id="col-gr" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">r−i</span><span id="col-ri" class="band-val mono">—</span></div>
+            <div class="band-cell"><span class="band-key mono">i−z</span><span id="col-iz" class="band-val mono">—</span></div>
+          </div>
+
+          <dl class="kv-grid compact-grid">
+            <div class="kv-row">
+              <dt>Coordinates (RA, Dec)</dt>
+              <dd id="val-coords" class="mono">—</dd>
+            </div>
+            <div class="kv-row">
+              <dt>SDSS Label (subClass)</dt>
+              <dd id="val-subclass" class="mono">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- 4. Catalog Sampling Filters -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Catalog Scope</h2>
+            <span id="filter-count" class="section-meta mono">—</span>
+          </div>
+
+          <div class="filter-row">
+            <label class="field-group">
+              <span class="field-label">Spectral Class</span>
+              <select id="filter-class" class="select-input">
+                <option value="ALL">All classes</option>
+              </select>
+            </label>
+            <label class="field-group">
+              <span class="field-label">Size Class</span>
+              <select id="filter-size" class="select-input">
+                <option value="ALL">All sizes</option>
+                <option value="DWARF">Dwarf (V)</option>
+                <option value="SUBGIANT">Subgiant (IV)</option>
+                <option value="GIANT">Giant (III)</option>
+                <option value="SUPERGIANT">Supergiant (I–II)</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <!-- 5. Simulation & Optics Controls -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Simulation &amp; Optics</h2>
+            <button id="btn-reset-view" class="link-action mono" type="button" title="Reset camera framing (0)">Reset View</button>
+          </div>
+
+          <div class="control-stack">
+            <div class="slider-control">
+              <div class="slider-top">
+                <label for="slider-rotation">Axial Rotation</label>
+                <span id="val-rotation" class="mono">1.0×</span>
+              </div>
+              <input id="slider-rotation" type="range" min="0" max="3" step="0.1" value="1.0" />
+            </div>
+
+            <div class="slider-control">
+              <div class="slider-top">
+                <label for="slider-convection">Convection Activity</label>
+                <span id="val-convection" class="mono">1.0×</span>
+              </div>
+              <input id="slider-convection" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+            </div>
+
+            <div class="slider-control">
+              <div class="slider-top">
+                <label for="slider-bloom">Corona &amp; Bloom</label>
+                <span id="val-bloom" class="mono">1.0×</span>
+              </div>
+              <input id="slider-bloom" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+            </div>
+
+            <div class="toggle-row">
+              <button id="btn-play-pause" class="btn btn-subtle flex-1" type="button" title="Pause or resume simulation (Space)">
+                <span id="play-pause-label">Pause Simulation</span>
+              </button>
+              <button id="btn-sun-ref" class="btn btn-subtle flex-1" type="button" aria-pressed="false" title="Show 1 R☉ Solar scale reference (S)">
+                <span>Compare Sun</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Subtle Panel Footer Status -->
+      <footer class="inspector-footer mono">
+        <span id="footer-catalog">—</span>
+        <span id="footer-drag-hint">DRAG ORBIT · SCROLL ZOOM</span>
+      </footer>
+    </aside>
+
+    <!-- Initial Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-inner">
+        <div class="loading-title">WISH UPON A STAR</div>
+        <div id="loading-message" class="loading-message mono">Loading SDSS DR17 catalog &amp; classifier…</div>
+        <div class="loading-bar"><div class="loading-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3 id="shortcuts-title">Keyboard Shortcuts</h3>
+          <button id="btn-close-shortcuts" class="btn btn-icon" type="button" aria-label="Close">✕</button>
+        </div>
+        <dl class="shortcuts-list">
+          <div class="shortcut-row"><dt>Select random star</dt><dd><kbd>R</kbd></dd></div>
+          <div class="shortcut-row"><dt>Previous / Next star</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd></div>
+          <div class="shortcut-row"><dt>Focus star # input</dt><dd><kbd>/</kbd></dd></div>
+          <div class="shortcut-row"><dt>Pause / Resume simulation</dt><dd><kbd>Space</kbd></dd></div>
+          <div class="shortcut-row"><dt>Toggle inspector panel</dt><dd><kbd>I</kbd></dd></div>
+          <div class="shortcut-row"><dt>Toggle Sun comparison</dt><dd><kbd>S</kbd></dd></div>
+          <div class="shortcut-row"><dt>Reset camera view</dt><dd><kbd>0</kbd></dd></div>
+          <div class="shortcut-row"><dt>Show / Hide shortcuts</dt><dd><kbd>?</kbd></dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
