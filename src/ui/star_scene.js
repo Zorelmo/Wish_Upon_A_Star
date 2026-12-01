@@ -501,10 +501,10 @@ function createStarfield(count = 1600) {
   const colors = new Float32Array(count * 3);
 
   const palette = [
-    new THREE.Color(0xcbd8f5),
-    new THREE.Color(0xeef2fa),
-    new THREE.Color(0xf6ebd8),
-    new THREE.Color(0xe6cfb2),
+    new THREE.Color(0xc6d6f8),
+    new THREE.Color(0xeef1fa),
+    new THREE.Color(0xf5e6c8),
+    new THREE.Color(0xdfc082),
   ];
 
   for (let i = 0; i < count; i++) {
@@ -604,7 +604,7 @@ export class StarScene {
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x08090b);
+    this.scene.background = new THREE.Color(0x060810);
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;

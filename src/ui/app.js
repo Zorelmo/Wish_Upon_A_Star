@@ -1,13 +1,16 @@
 /**
- * Wish Upon A Star — UI Controller & PyWebView Bridge
+ * Wish Upon A Star — Celestial Gold UI Controller & PyWebView Bridge
  */
 import { StarScene } from './star_scene.js';
+import { HRDiagram } from './hr_diagram.js';
 
 const state = {
   catalog: null,
   model: null,
   star: null,
   panelCollapsed: false,
+  hrMinimized: window.innerWidth < 1260,
+  hrExpanded: false,
   paused: false,
   sunRef: false,
   classFilter: 'ALL',
@@ -31,9 +34,21 @@ const dom = {
   btnPrev: $('btn-prev'),
   btnNext: $('btn-next'),
   btnRandom: $('btn-random'),
+  btnToggleHR: $('btn-toggle-hr'),
   btnShortcuts: $('btn-shortcuts'),
   btnTogglePanel: $('btn-toggle-panel'),
   togglePanelLabel: $('toggle-panel-label'),
+
+  hrWidget: $('hr-widget'),
+  hrPanel: $('hr-panel'),
+  hrCanvas: $('hr-canvas'),
+  btnHRRestore: $('btn-hr-restore'),
+  btnHRMinimize: $('btn-hr-minimize'),
+  btnHRExpand: $('btn-hr-expand'),
+  hrTabSummary: $('hr-tab-summary'),
+  hrLegendTargetDot: $('hr-legend-target-dot'),
+  hrTargetReadout: $('hr-target-readout'),
+  hrHoverReadout: $('hr-hover-readout'),
 
   hudSwatch: $('hud-swatch'),
   hudClassLabel: $('hud-class-label'),
@@ -101,6 +116,7 @@ const dom = {
 };
 
 let scene = null;
+let hrDiagram = null;
 
 // ---------------------------------------------------------------------------
 // Formatting Helpers
@@ -135,8 +151,38 @@ function showToast(msg, isError = false) {
   }, 2400);
 }
 
+function syncSliderFill(inputEl) {
+  const min = parseFloat(inputEl.min) || 0;
+  const max = parseFloat(inputEl.max) || 1;
+  const val = parseFloat(inputEl.value) || 0;
+  const pct = Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
+  inputEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+}
+
+function computeCameraOffsetPx() {
+  const panelW = state.panelCollapsed
+    ? 0
+    : (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--panel-width'), 10) || 368);
+
+  // When the H-R diagram is open on wide screens, shift the 3D star optically
+  // left so the star and H-R diagram share the observatory harmoniously.
+  let hrShift = 0;
+  if (!state.hrMinimized && window.innerWidth >= 1180) {
+    const hrW = dom.hrPanel?.offsetWidth || (state.hrExpanded ? 476 : 352);
+    const maxSafeShift = Math.max(0, (window.innerWidth - panelW) * 0.42);
+    hrShift = Math.min(hrW + 20, maxSafeShift);
+  }
+  return panelW + hrShift;
+}
+
+function updateSceneCentering() {
+  if (scene) {
+    scene.setPanelOffset(computeCameraOffsetPx());
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Render Star Telemetry into UI & 3D Scene
+// Render Star Telemetry into UI, 3D Scene & H-R Diagram
 // ---------------------------------------------------------------------------
 function renderProbabilityBars(cls) {
   dom.probBars.innerHTML = '';
@@ -151,7 +197,6 @@ function renderProbabilityBars(cls) {
   let items = allItems;
   if (canCollapse && !state.showAllProbs) {
     items = [...allItems].sort((a, b) => b.prob - a.prob).slice(0, 5);
-    // Always ensure the predicted class is visible even if threshold-forced below top 5
     if (!items.some((x) => x.cls === cls.predicted)) {
       const predItem = allItems.find((x) => x.cls === cls.predicted);
       if (predItem) items[items.length - 1] = predItem;
@@ -203,6 +248,17 @@ function renderStar(star) {
     scene.setStarPhysics(star.physics);
   }
 
+  // Update live H-R Diagram target marker & readouts
+  const p = star.physics;
+  const teffStr = `${Math.round(p.teff_k).toLocaleString()} K`;
+  const lumStr = fmtLuminosity(p.luminosity_solar);
+  dom.hrTabSummary.textContent = `${teffStr} · ${lumStr}`;
+  dom.hrTargetReadout.textContent = `TARGET ${teffStr} · ${lumStr}`;
+  dom.hrLegendTargetDot.style.backgroundColor = p.color_hex;
+  if (hrDiagram) {
+    hrDiagram.setStar(star);
+  }
+
   // Header breadcrumb & index input
   const id = star.sdss_id;
   const plateStr = id.plate !== null ? `PLATE ${id.plate} · MJD ${id.mjd} · FIBER ${id.fiber}` : 'SDSS DR17';
@@ -216,7 +272,7 @@ function renderStar(star) {
   dom.valClassSuffix.textContent = cls.predicted.length === 1 ? 'TYPE' : 'CLASS';
   dom.valPredName.textContent = cls.predicted_name || cls.predicted;
   dom.valConfidence.textContent = `Confidence ${(cls.confidence * 100).toFixed(1)}%`;
-  dom.starColorBar.style.backgroundColor = star.physics.color_hex;
+  dom.starColorBar.style.backgroundColor = p.color_hex;
 
   dom.truthBadge.textContent = cls.match
     ? `MATCH · SDSS ${cls.true_class}`
@@ -229,13 +285,12 @@ function renderStar(star) {
   renderProbabilityBars(cls);
 
   // Physical properties
-  const p = star.physics;
   dom.teffSourceNote.textContent = p.teff_measured ? 'SDSS SPPPARAMS' : 'COLOR / CLASS EST.';
-  dom.valTeff.textContent = `${Math.round(p.teff_k).toLocaleString()} K`;
+  dom.valTeff.textContent = teffStr;
   dom.valLogg.textContent = fmtNum(p.logg, 2, ' dex');
   dom.valFeh.textContent = fmtSigned(p.feh, 2, ' dex');
   dom.valRadius.textContent = `${fmtNum(p.radius_solar, p.radius_solar < 0.1 ? 3 : 2)} R☉`;
-  dom.valLuminosity.textContent = fmtLuminosity(p.luminosity_solar);
+  dom.valLuminosity.textContent = lumStr;
   dom.valSn.textContent = fmtNum(p.sn_median, 1);
 
   // Photometry
@@ -261,8 +316,8 @@ function renderStar(star) {
   dom.hudSwatch.style.backgroundColor = p.color_hex;
   dom.hudClassLabel.textContent = `Class ${cls.predicted}`;
   dom.hudSizeLabel.textContent = star.size.label;
-  dom.hudMetaLine.textContent = `STAR #${star.index.toLocaleString()} · ${Math.round(p.teff_k).toLocaleString()} K · log g ${fmtNum(p.logg, 2)}`;
-  dom.hudScaleReadout.textContent = `EST. ${fmtNum(p.radius_solar, 2)} R☉ · ${fmtLuminosity(p.luminosity_solar)}`;
+  dom.hudMetaLine.textContent = `STAR #${star.index.toLocaleString()} · ${teffStr} · log g ${fmtNum(p.logg, 2)}`;
+  dom.hudScaleReadout.textContent = `EST. ${fmtNum(p.radius_solar, p.radius_solar < 0.1 ? 3 : 2)} R☉ · ${lumStr}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -328,11 +383,31 @@ function togglePanel() {
   dom.app.classList.toggle('panel-collapsed', state.panelCollapsed);
   dom.btnTogglePanel.setAttribute('aria-expanded', String(!state.panelCollapsed));
   dom.togglePanelLabel.textContent = state.panelCollapsed ? 'Show Panel' : 'Hide Panel';
+  updateSceneCentering();
+}
 
-  const panelW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--panel-width'), 10) || 364;
-  if (scene) {
-    scene.setPanelOffset(state.panelCollapsed ? 0 : panelW);
+function applyHRState() {
+  dom.hrWidget.classList.toggle('is-minimized', state.hrMinimized);
+  dom.hrWidget.classList.toggle('is-expanded', state.hrExpanded && !state.hrMinimized);
+  dom.btnToggleHR.setAttribute('aria-pressed', String(!state.hrMinimized));
+  dom.btnHRExpand.setAttribute('aria-pressed', String(state.hrExpanded));
+
+  if (!state.hrMinimized && hrDiagram) {
+    requestAnimationFrame(() => hrDiagram.resize());
   }
+  // Re-evaluate camera offset after CSS transition settles
+  requestAnimationFrame(updateSceneCentering);
+  setTimeout(updateSceneCentering, 240);
+}
+
+function toggleHRMinimized(force) {
+  state.hrMinimized = typeof force === 'boolean' ? force : !state.hrMinimized;
+  applyHRState();
+}
+
+function toggleHRExpanded() {
+  state.hrExpanded = !state.hrExpanded;
+  applyHRState();
 }
 
 function togglePause() {
@@ -371,6 +446,11 @@ function bindEvents() {
   });
 
   dom.btnTogglePanel.addEventListener('click', togglePanel);
+  dom.btnToggleHR.addEventListener('click', () => toggleHRMinimized());
+  dom.btnHRRestore.addEventListener('click', () => toggleHRMinimized(false));
+  dom.btnHRMinimize.addEventListener('click', () => toggleHRMinimized(true));
+  dom.btnHRExpand.addEventListener('click', toggleHRExpanded);
+
   dom.btnPlayPause.addEventListener('click', togglePause);
   dom.btnHudPlay.addEventListener('click', togglePause);
   dom.btnSunRef.addEventListener('click', toggleSunRef);
@@ -406,19 +486,26 @@ function bindEvents() {
   dom.sliderRotation.addEventListener('input', () => {
     const v = parseFloat(dom.sliderRotation.value);
     dom.valRotation.textContent = `${v.toFixed(1)}×`;
+    syncSliderFill(dom.sliderRotation);
     if (scene) scene.setRotationSpeed(v);
   });
 
   dom.sliderConvection.addEventListener('input', () => {
     const v = parseFloat(dom.sliderConvection.value);
     dom.valConvection.textContent = `${v.toFixed(1)}×`;
+    syncSliderFill(dom.sliderConvection);
     if (scene) scene.setConvectionSpeed(v);
   });
 
   dom.sliderBloom.addEventListener('input', () => {
     const v = parseFloat(dom.sliderBloom.value);
     dom.valBloom.textContent = `${v.toFixed(2)}×`;
+    syncSliderFill(dom.sliderBloom);
     if (scene) scene.setBloomMultiplier(v);
+  });
+
+  window.addEventListener('resize', () => {
+    updateSceneCentering();
   });
 
   // Keyboard shortcuts
@@ -441,6 +528,11 @@ function bindEvents() {
       case 'R':
         e.preventDefault();
         loadRandomStar();
+        break;
+      case 'h':
+      case 'H':
+        e.preventDefault();
+        toggleHRMinimized();
         break;
       case ' ':
         e.preventDefault();
@@ -490,11 +582,12 @@ function bindEvents() {
 async function bootstrap() {
   bindEvents();
 
-  // Initialize Three.js observatory scene
+  // Initialize Three.js observatory scene & interactive H-R Diagram
   scene = new StarScene(dom.canvas, dom.viewport);
   scene.setLabelElements(dom.labelPrimary, dom.labelSun);
-  const panelW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--panel-width'), 10) || 364;
-  scene.setPanelOffset(panelW);
+
+  hrDiagram = new HRDiagram(dom.hrCanvas, dom.hrHoverReadout);
+  applyHRState();
 
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     dom.sliderRotation.value = '0.2';
@@ -502,6 +595,9 @@ async function bootstrap() {
     dom.sliderConvection.value = '0.2';
     dom.valConvection.textContent = '0.2×';
   }
+  syncSliderFill(dom.sliderRotation);
+  syncSliderFill(dom.sliderConvection);
+  syncSliderFill(dom.sliderBloom);
 
   if (!window.pywebview?.api) {
     dom.loadingMessage.textContent = 'Launch via Python (python -m src.app) to connect the SDSS catalog.';

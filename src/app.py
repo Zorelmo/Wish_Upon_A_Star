@@ -819,7 +819,7 @@ def main():
         width=1440,
         height=900,
         min_size=(960, 620),
-        background_color="#08090B",
+        background_color="#060810",
     )
     try:
         webview.start(debug=args.debug)
