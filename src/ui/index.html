@@ -145,8 +145,9 @@
               <div>
                 <div class="class-glyph-row">
                   <span id="val-pred-class" class="class-glyph mono">—</span>
-                  <span class="class-suffix">TYPE</span>
+                  <span id="val-class-suffix" class="class-suffix">TYPE</span>
                 </div>
+                <div id="val-pred-name" class="class-name-sub">—</div>
                 <div id="val-confidence" class="confidence-sub mono">Confidence —</div>
               </div>
             </div>
@@ -162,7 +163,10 @@
           <div class="prob-block">
             <div class="sub-header">
               <span>Model Probabilities</span>
-              <span id="model-caption" class="mono">—</span>
+              <div class="sub-header-right">
+                <span id="model-caption" class="mono">—</span>
+                <button id="btn-prob-expand" class="link-action mono hidden" type="button">All</button>
+              </div>
             </div>
             <div id="prob-bars" class="prob-bars"></div>
           </div>
@@ -258,10 +262,6 @@
               <span class="field-label">Size Class</span>
               <select id="filter-size" class="select-input">
                 <option value="ALL">All sizes</option>
-                <option value="DWARF">Dwarf (V)</option>
-                <option value="SUBGIANT">Subgiant (IV)</option>
-                <option value="GIANT">Giant (III)</option>
-                <option value="SUPERGIANT">Supergiant (I–II)</option>
               </select>
             </label>
           </div>

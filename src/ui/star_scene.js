@@ -19,7 +19,42 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 // ---------------------------------------------------------------------------
 // Blackbody Color Conversion (Kelvin -> linear/sRGB THREE.Color)
 // ---------------------------------------------------------------------------
-function kelvinToColor(kelvin) {
+function kelvinToColor(kelvin, specClass = null) {
+  const c = new THREE.Color();
+  // Ultra-cool T-type brown dwarfs (methane absorption -> deep magenta-ember tint)
+  if (specClass === 'T' || kelvin < 1350) {
+    const f = THREE.MathUtils.clamp((kelvin - 700) / 650, 0, 1);
+    c.setRGB(
+      THREE.MathUtils.lerp(0.42, 0.68, f),
+      THREE.MathUtils.lerp(0.10, 0.22, f),
+      THREE.MathUtils.lerp(0.26, 0.36, f),
+      THREE.SRGBColorSpace
+    );
+    return c;
+  }
+  // L-type brown dwarfs (warm crimson-rust silicate atmosphere)
+  if (specClass === 'L' || kelvin < 2200) {
+    const f = THREE.MathUtils.clamp((kelvin - 1350) / 850, 0, 1);
+    c.setRGB(
+      THREE.MathUtils.lerp(0.72, 0.94, f),
+      THREE.MathUtils.lerp(0.18, 0.34, f),
+      THREE.MathUtils.lerp(0.10, 0.14, f),
+      THREE.SRGBColorSpace
+    );
+    return c;
+  }
+  // Carbon stars (C2/CN bands produce deep ruby-orange photospheres)
+  if (specClass === 'CARBON') {
+    const f = THREE.MathUtils.clamp((kelvin - 2200) / 1400, 0, 1);
+    c.setRGB(
+      THREE.MathUtils.lerp(0.88, 1.0, f),
+      THREE.MathUtils.lerp(0.24, 0.44, f),
+      THREE.MathUtils.lerp(0.10, 0.16, f),
+      THREE.SRGBColorSpace
+    );
+    return c;
+  }
+
   const t = Math.max(2200, Math.min(36000, kelvin)) / 100.0;
   let r, g, b;
   if (t <= 66.0) {
@@ -31,7 +66,6 @@ function kelvinToColor(kelvin) {
     g = 288.1221695283 * Math.pow(t - 60.0, -0.0755148492);
     b = 255.0;
   }
-  const c = new THREE.Color();
   c.setRGB(
     Math.max(0, Math.min(255, r)) / 255.0,
     Math.max(0, Math.min(255, g)) / 255.0,
@@ -299,6 +333,48 @@ void main() {
 }
 `;
 
+
+// ---------------------------------------------------------------------------
+// Subtle Accretion Disk Shader (Cataclysmic Variable / CV Systems)
+// ---------------------------------------------------------------------------
+const DISK_VERT = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const DISK_FRAG = `
+uniform float uTime;
+uniform vec3 uColorInner;
+uniform vec3 uColorOuter;
+uniform float uOpacity;
+varying vec2 vUv;
+
+${SIMPLEX_NOISE_GLSL}
+
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  if (r < 0.34 || r > 1.0) discard;
+
+  float angle = atan(p.y, p.x);
+  // Keplerian differential swirl
+  float swirl = angle + 4.2 / max(r, 0.25) - uTime * 0.55;
+  vec3 sampleP = vec3(cos(swirl) * r * 3.0, sin(swirl) * r * 3.0, uTime * 0.12);
+  float bands = 0.62 + 0.38 * snoise(sampleP);
+
+  float innerEdge = smoothstep(0.34, 0.44, r);
+  float outerEdge = smoothstep(1.0, 0.52, r);
+  float radial = innerEdge * outerEdge;
+
+  vec3 col = mix(uColorInner, uColorOuter, smoothstep(0.36, 0.90, r));
+  float alpha = radial * bands * uOpacity;
+  gl_FragColor = vec4(col * (1.25 * alpha), alpha);
+}
+`;
+
 // ---------------------------------------------------------------------------
 // StarAssembly Helper (Photosphere + Inner Atmosphere + Corona)
 // ---------------------------------------------------------------------------
@@ -363,14 +439,37 @@ function createStarAssembly(initialTeff = 5778) {
   corona.renderOrder = 2;
   group.add(corona);
 
-  return { group, photosphere, photoMat, atmoMat, coronaMat };
+  // Optional accretion disk (visible only for Cataclysmic Variables)
+  const diskGeo = new THREE.PlaneGeometry(5.6, 5.6);
+  const diskMat = new THREE.ShaderMaterial({
+    vertexShader: DISK_VERT,
+    fragmentShader: DISK_FRAG,
+    uniforms: {
+      uTime: { value: 0 },
+      uColorInner: { value: kelvinToColor(18000) },
+      uColorOuter: { value: kelvinToColor(7500) },
+      uOpacity: { value: 0.0 },
+    },
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const disk = new THREE.Mesh(diskGeo, diskMat);
+  disk.rotation.x = Math.PI * 0.41;
+  disk.rotation.y = 0.18;
+  disk.visible = false;
+  disk.renderOrder = 1;
+  group.add(disk);
+
+  return { group, photosphere, photoMat, atmoMat, coronaMat, disk, diskMat };
 }
 
-function applyTemperaturePalette(assembly, teff, radiance, coronaStrength, granuleScale) {
-  const hot = kelvinToColor(teff * 1.14);
-  const mid = kelvinToColor(teff);
-  const cool = kelvinToColor(teff * 0.75);
-  const limb = kelvinToColor(teff * 0.78);
+function applyTemperaturePalette(assembly, teff, radiance, coronaStrength, granuleScale, specClass = null) {
+  const hot = kelvinToColor(teff * 1.14, specClass);
+  const mid = kelvinToColor(teff, specClass);
+  const cool = kelvinToColor(teff * 0.75, specClass);
+  const limb = kelvinToColor(teff * 0.78, specClass);
 
   assembly.photoMat.uniforms.uColorHot.value.copy(hot);
   assembly.photoMat.uniforms.uColorMid.value.copy(mid);
@@ -379,11 +478,12 @@ function applyTemperaturePalette(assembly, teff, radiance, coronaStrength, granu
   assembly.photoMat.uniforms.uGranuleScale.value = granuleScale;
   assembly.photoMat.uniforms.uRadiance.value = radiance;
 
-  // Cooler F/G stars have stronger limb darkening & subtle spots; hot B/A stars are smoother
-  const coolFactor = THREE.MathUtils.clamp((8500 - teff) / 3500, 0.0, 1.0);
-  assembly.photoMat.uniforms.uLimb1.value = THREE.MathUtils.lerp(0.28, 0.52, coolFactor);
-  assembly.photoMat.uniforms.uLimb2.value = THREE.MathUtils.lerp(0.14, 0.24, coolFactor);
-  assembly.photoMat.uniforms.uSpotAmount.value = THREE.MathUtils.lerp(0.06, 0.34, coolFactor);
+  // Cooler K/M/L/T stars have stronger limb darkening & spots; hot O/B/A/WD are smoother
+  const coolFactor = THREE.MathUtils.clamp((8500 - teff) / 4800, 0.0, 1.0);
+  const isDegenerate = specClass === 'WD' || specClass === 'CV';
+  assembly.photoMat.uniforms.uLimb1.value = isDegenerate ? 0.26 : THREE.MathUtils.lerp(0.28, 0.58, coolFactor);
+  assembly.photoMat.uniforms.uLimb2.value = isDegenerate ? 0.12 : THREE.MathUtils.lerp(0.14, 0.26, coolFactor);
+  assembly.photoMat.uniforms.uSpotAmount.value = isDegenerate ? 0.03 : THREE.MathUtils.lerp(0.05, 0.48, coolFactor);
 
   assembly.atmoMat.uniforms.uColor.value.copy(hot);
   assembly.atmoMat.uniforms.uIntensity.value = 0.42 * coronaStrength;
@@ -471,6 +571,8 @@ export class StarScene {
       corona: 0.85,
       granuleScale: 1.0,
       sunVisualRadius: 1.0,
+      diskOpacity: 0.0,
+      specClass: 'G',
     };
     this.target = { ...this.current };
 
@@ -628,25 +730,35 @@ export class StarScene {
   }
 
   setStarPhysics(physics) {
+    const specClass = physics.spec_class || 'G';
     const teff = physics.teff_k || 5778;
-    const radiusSolar = Math.max(0.25, physics.radius_solar || 1.0);
-    const lumSolar = Math.max(0.05, physics.luminosity_solar || 1.0);
+    const radiusSolar = Math.max(0.01, physics.radius_solar || 1.0);
+    const lumSolar = Math.max(1e-5, physics.luminosity_solar || 1.0);
 
-    // Log-compressed visual radius: clearly conveys dwarf -> subgiant -> giant
+    // Log-compressed visual radius: spans WD (0.013 R_sun) -> Brown Dwarf -> Dwarf -> Giant
     const logR = Math.log2(radiusSolar);
-    const visualRadius = THREE.MathUtils.clamp(1.18 + 0.24 * logR, 0.82, 2.05);
+    const visualRadius = THREE.MathUtils.clamp(1.18 + 0.17 * logR, 0.58, 2.05);
 
-    // Sun reference relative visual size (gently power-compressed so Sun stays legible)
-    const sunRatio = Math.pow(1.0 / radiusSolar, 0.36);
-    const sunVisualRadius = THREE.MathUtils.clamp(visualRadius * sunRatio, 0.20, 1.55);
+    // Sun reference relative visual size (power-compressed so both spheres stay legible)
+    const sunRatio = Math.pow(1.0 / radiusSolar, 0.28);
+    const sunVisualRadius = THREE.MathUtils.clamp(visualRadius * sunRatio, 0.22, 1.85);
 
-    // Intrinsic luminosity drives radiance and coronal extent gently without blowing out surface detail
+    // Intrinsic luminosity drives radiance and coronal extent (brown dwarfs stay dim & ember-like)
     const logL = Math.log10(lumSolar);
-    const radiance = THREE.MathUtils.clamp(1.18 + 0.085 * logL, 1.05, 1.52);
-    const corona = THREE.MathUtils.clamp(0.76 + 0.14 * logL, 0.55, 1.38);
+    const isSubstellar = specClass === 'L' || specClass === 'T';
+    const radiance = isSubstellar
+      ? (specClass === 'T' ? 0.68 : 0.84)
+      : THREE.MathUtils.clamp(1.18 + 0.075 * logL, 0.96, 1.54);
+    const corona = isSubstellar
+      ? (specClass === 'T' ? 0.22 : 0.34)
+      : THREE.MathUtils.clamp(0.76 + 0.12 * logL, 0.45, 1.42);
 
-    // Giant stars have physically larger convective super-cells (lower granule frequency)
-    const granuleScale = THREE.MathUtils.clamp(1.12 - 0.10 * Math.max(0, logR), 0.52, 1.35);
+    // Giants have larger convective cells; compact white dwarfs have fine/smooth surfaces
+    const granuleScale = specClass === 'WD'
+      ? 1.55
+      : THREE.MathUtils.clamp(1.12 - 0.10 * Math.max(0, logR), 0.48, 1.45);
+
+    const diskOpacity = physics.has_accretion_disk ? 0.72 : 0.0;
 
     this.target = {
       teff,
@@ -656,6 +768,8 @@ export class StarScene {
       corona,
       granuleScale,
       sunVisualRadius,
+      diskOpacity,
+      specClass,
     };
     this.primaryLabelReady = true;
 
@@ -776,6 +890,8 @@ export class StarScene {
     this.current.corona += (this.target.corona - this.current.corona) * k;
     this.current.granuleScale += (this.target.granuleScale - this.current.granuleScale) * k;
     this.current.sunVisualRadius += (this.target.sunVisualRadius - this.current.sunVisualRadius) * k;
+    this.current.diskOpacity += (this.target.diskOpacity - this.current.diskOpacity) * k;
+    this.current.specClass = this.target.specClass;
 
     // Smoothly slide camera frustum offset as right panel opens/collapses
     if (Math.abs(this.currentOffsetPx - this.panelOffsetPx) > 0.25) {
@@ -814,8 +930,17 @@ export class StarScene {
       this.current.teff,
       this.current.radiance,
       this.current.corona * this.bloomMultiplier,
-      this.current.granuleScale
+      this.current.granuleScale,
+      this.current.specClass
     );
+
+    // Accretion disk visibility for Cataclysmic Variables (CV)
+    const showDisk = this.current.diskOpacity > 0.015;
+    this.primary.disk.visible = showDisk;
+    if (showDisk) {
+      this.primary.diskMat.uniforms.uTime.value = this.simTime;
+      this.primary.diskMat.uniforms.uOpacity.value = this.current.diskOpacity;
+    }
 
     // Position comparison Sun to the right of the primary star.
     // Surface-to-surface separation is strictly >= half the primary star's diameter (r).

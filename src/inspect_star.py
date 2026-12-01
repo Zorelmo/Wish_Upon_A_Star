@@ -1,33 +1,35 @@
 """Inspect a random or numbered star from the SDSS DR17 catalog.
 
-Displays physical properties, size class (from surface gravity log g),
-and the spectral class predicted by a saved model.
+Supports all 13 SDSS stellar classes (O-M, L/T brown dwarfs, WD, CARBON, CV, OTHER).
 
 Usage (from the project root):
-    # Interactive mode (loads CSV once; press Enter for random or type a number)
-    python -m src.inspect_star --model models/err_005_forest/model_B_forest_nocw.joblib
-
-    # One-shot random star
-    python -m src.inspect_star --model models/err_005_forest/model_B_forest_nocw.joblib --random
-
-    # One-shot specific star by number (0-based index in the filtered catalog)
-    python -m src.inspect_star --model models/err_005_forest/model_B_forest_nocw.joblib --index 42
+    python -m src.inspect_star --model models/all13_forest/model_B_forest_nocw.joblib
+    python -m src.inspect_star --model models/all13_forest/model_B_forest_nocw.joblib --random
+    python -m src.inspect_star --model models/all13_forest/model_B_forest_nocw.joblib --index 42
 """
 import argparse
 
 import numpy as np
 import pandas as pd
 
-from .data import VALID_CLASSES, load_dataset
+from .data import ERR_BAND_SETS, VALID_CLASSES, load_dataset
 from .predict import load_model, load_thresholds, predict
 
 
-def classify_size(logg):
-    """Map surface gravity (log g in dex) to a stellar size / luminosity class."""
+def classify_size(logg, spec_class=None):
+    """Map surface gravity (log g) and exotic class to a stellar size class."""
+    if spec_class == "WD":
+        return "White Dwarf (Degenerate, Class D)"
+    if spec_class in ("L", "T"):
+        return f"Brown Dwarf (Substellar, Type {spec_class})"
+    if spec_class == "CV":
+        return "Compact Binary (Accreting WD + Donor)"
     if pd.isna(logg) or logg <= -100:
-        return "Unknown (no log g measurement)"
+        if spec_class == "CARBON":
+            return "Carbon Giant (AGB, Typical Class III)"
+        return "Unmeasured (no log g in sppParams)"
     if logg >= 4.0:
-        return "Regular / Dwarf (Main-sequence, Class V)"
+        return "Main-Sequence Dwarf (Class V)"
     if logg >= 3.5:
         return "Subgiant (Class IV)"
     if logg >= 1.5:
@@ -36,14 +38,12 @@ def classify_size(logg):
 
 
 def fmt(val, decimals=2, suffix="", min_valid=-100):
-    """Format numeric values safely, hiding NaN or SDSS -9999 sentinels."""
     if pd.isna(val) or val <= min_valid:
         return "N/A"
     return f"{val:.{decimals}f}{suffix}"
 
 
 def display_star(df, idx, bundle, thresholds):
-    """Print properties, size class, and model prediction for star #idx."""
     row = df.iloc[idx]
     pred_df = predict(bundle, df.iloc[[idx]], thresholds).iloc[0]
 
@@ -51,9 +51,10 @@ def display_star(df, idx, bundle, thresholds):
     true_cls = row["spec_class"]
     match = "MATCH" if pred_cls == true_cls else "MISS"
 
-    # Order probabilities from hot to cold (O B A F G K M)
     classes = [c for c in VALID_CLASSES if f"proba_{c}" in pred_df.index]
-    probs = " | ".join(f"{c}: {pred_df[f'proba_{c}'] * 100:5.1f}%" for c in classes)
+    # Show top 5 classes sorted by probability for readability with 13 classes
+    top = sorted(classes, key=lambda c: -pred_df[f"proba_{c}"])[:5]
+    probs = " | ".join(f"{c}: {pred_df[f'proba_{c}'] * 100:5.1f}%" for c in top)
 
     plate = int(row["plate"]) if "plate" in row and pd.notna(row["plate"]) else "?"
     mjd = int(row["mjd"]) if "mjd" in row and pd.notna(row["mjd"]) else "?"
@@ -65,9 +66,9 @@ def display_star(df, idx, bundle, thresholds):
     feh = row["fehadop"] if "fehadop" in row else np.nan
     sn = row["snmedian"] if "snmedian" in row else np.nan
 
-    print("\n" + "=" * 64)
+    print("\n" + "=" * 68)
     print(f"  STAR #{idx}  (SDSS plate={plate}, mjd={mjd}, fiber={fiber})")
-    print("=" * 64)
+    print("=" * 68)
     print("  [Properties]")
     print(f"    Coordinates (RA, Dec) : {fmt(row.get('ra'), 4, '°')}, {fmt(row.get('dec'), 4, '°')}")
     print(f"    Magnitudes (u g r i z): {u:.2f}, {g:.2f}, {r:.2f}, {i:.2f}, {z:.2f}")
@@ -78,10 +79,10 @@ def display_star(df, idx, bundle, thresholds):
     print(f"    Spectrum S/N          : {fmt(sn, 1, '', min_valid=0)}")
     print()
     print("  [Classification]")
-    print(f"    Predicted spectral class : {pred_cls}  ({match} — SDSS label: {row['subclass']})")
-    print(f"    Class probabilities      : {probs}")
-    print(f"    Size class (from log g)  : {classify_size(logg)}")
-    print("=" * 64)
+    print(f"    Predicted class       : {pred_cls}  ({match} — SDSS label: {row['subclass']})")
+    print(f"    Top probabilities     : {probs}")
+    print(f"    Size class            : {classify_size(logg, pred_cls)}")
+    print("=" * 68)
 
 
 def parse_args():
@@ -89,10 +90,12 @@ def parse_args():
     p.add_argument("--data", default="data/stars_dr17_err.csv", help="path to SDSS DR17 CSV")
     p.add_argument("--model", required=True, help="path to a .joblib model saved by train.py")
     p.add_argument("--thresholds", default=None, help="optional thresholds .json from thresholds.py")
-    p.add_argument("--max-mag-err", type=float, default=0.05,
-                   help="photometric error filter (use 0 to disable)")
-    p.add_argument("--include-no-size", action="store_true",
-                   help="keep stars even if loggadop / teffadop is missing")
+    p.add_argument("--max-mag-err", type=float, default=None,
+                   help="photometric error cut (defaults to the model's training setting; 0 to disable)")
+    p.add_argument("--err-bands", choices=list(ERR_BAND_SETS), default=None,
+                   help="error filter bands (defaults to the model's training setting)")
+    p.add_argument("--require-logg", action="store_true",
+                   help="drop stars without a valid loggadop measurement")
 
     group = p.add_mutually_exclusive_group()
     group.add_argument("--random", action="store_true", help="pick one random star and exit")
@@ -106,13 +109,23 @@ def main():
     bundle = load_model(args.model)
     thresholds = load_thresholds(args.thresholds) if args.thresholds else None
 
-    max_err = args.max_mag_err if args.max_mag_err and args.max_mag_err > 0 else None
-    df = load_dataset(args.data, keep_classes=bundle["classes"], max_mag_err=max_err)
+    max_err = bundle.get("max_mag_err", 0.05) if args.max_mag_err is None else args.max_mag_err
+    if max_err is not None and max_err <= 0:
+        max_err = None
+    err_bands = args.err_bands or bundle.get("err_bands", "ugriz")
 
-    if not args.include_no_size and "loggadop" in df.columns:
+    df = load_dataset(
+        args.data,
+        keep_classes=bundle["classes"],
+        min_count=1,
+        max_mag_err=max_err,
+        err_bands=err_bands,
+    )
+
+    if args.require_logg and "loggadop" in df.columns:
         before = len(df)
         df = df[df["loggadop"] > -100].reset_index(drop=True)
-        print(f"Kept stars with valid loggadop (for size class): {before} -> {len(df)}")
+        print(f"Kept stars with valid loggadop: {before} -> {len(df)}")
 
     n = len(df)
     if n == 0:
@@ -120,7 +133,6 @@ def main():
 
     rng = np.random.default_rng(args.seed)
 
-    # One-shot modes
     if args.random:
         display_star(df, int(rng.integers(0, n)), bundle, thresholds)
         return
@@ -131,7 +143,6 @@ def main():
         display_star(df, args.index, bundle, thresholds)
         return
 
-    # Interactive mode
     print(f"\nLoaded {n:,} stars (valid numbers: 0 to {n - 1}).")
     print("Press [Enter] for a random star, type a star number, or 'q' to quit.")
     while True:

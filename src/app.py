@@ -2,11 +2,11 @@
 
 Launches a native desktop window (pywebview + HTML/CSS + Three.js) wired
 directly to your SDSS DR17 dataset and trained scikit-learn classifier.
+Supports all 13 SDSS stellar classes: O, B, A, F, G, K, M, L, T, WD, CARBON, CV, OTHER.
 
 Usage (from the project root):
     python -m src.app
-    python -m src.app --model models/err_005_forest/model_B_forest_nocw.joblib
-    python -m src.app --data data/stars_dr17_err.csv --thresholds models/err_005_forest/thresholds_B_forest_nocw.json
+    python -m src.app --model models/all13_forest/model_B_forest_nocw.joblib
 """
 import argparse
 import functools
@@ -28,19 +28,98 @@ except ImportError as exc:
         "Install it with:  pip install pywebview"
     ) from exc
 
-from .data import VALID_CLASSES, load_dataset
+from .data import ERR_BAND_SETS, VALID_CLASSES, load_dataset
 from .predict import load_model, load_thresholds, predict
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 SOLAR_TEFF = 5778.0
 SOLAR_LOGG = 4.438
 
+CLASS_DISPLAY_NAMES = {
+    "O": "Blue Superhot Star",
+    "B": "Blue-White Star",
+    "A": "White-Blue Star",
+    "F": "Yellow-White Star",
+    "G": "Solar-Type Star",
+    "K": "Orange Star",
+    "M": "Red Star / Dwarf",
+    "L": "L-Type Brown Dwarf",
+    "T": "T-Type Brown Dwarf",
+    "WD": "White Dwarf",
+    "CARBON": "Carbon Star",
+    "CV": "Cataclysmic Variable",
+    "OTHER": "Exotic / Other Template",
+}
+
+SIZE_META = {
+    "DWARF": {
+        "key": "DWARF",
+        "label": "Main-Sequence Dwarf",
+        "short": "Dwarf (V)",
+        "roman": "V",
+        "detail": "Core hydrogen-burning main-sequence star",
+    },
+    "SUBGIANT": {
+        "key": "SUBGIANT",
+        "label": "Subgiant",
+        "short": "Subgiant (IV)",
+        "roman": "IV",
+        "detail": "Evolving off the main sequence",
+    },
+    "GIANT": {
+        "key": "GIANT",
+        "label": "Giant",
+        "short": "Giant (III)",
+        "roman": "III",
+        "detail": "Expanded low-gravity convective envelope",
+    },
+    "SUPERGIANT": {
+        "key": "SUPERGIANT",
+        "label": "Supergiant / Hypergiant",
+        "short": "Supergiant (I–II)",
+        "roman": "I–II",
+        "detail": "Extreme-radius luminous supergiant",
+    },
+    "WHITE_DWARF": {
+        "key": "WHITE_DWARF",
+        "label": "White Dwarf",
+        "short": "White Dwarf (D)",
+        "roman": "D",
+        "detail": "Earth-sized electron-degenerate stellar remnant",
+    },
+    "BROWN_DWARF": {
+        "key": "BROWN_DWARF",
+        "label": "Brown Dwarf",
+        "short": "Brown Dwarf (L/T)",
+        "roman": "Substellar",
+        "detail": "Substellar object below the hydrogen-fusion limit",
+    },
+    "COMPACT_BINARY": {
+        "key": "COMPACT_BINARY",
+        "label": "Compact Binary (CV)",
+        "short": "Compact Binary (CV)",
+        "roman": "WD + Disk",
+        "detail": "Accreting white dwarf with glowing mass-transfer disk",
+    },
+    "UNKNOWN": {
+        "key": "UNKNOWN",
+        "label": "Unmeasured",
+        "short": "Unmeasured",
+        "roman": "—",
+        "detail": "No log g measurement in SDSS sppParams",
+    },
+}
+
+SIZE_ORDER = [
+    "DWARF", "SUBGIANT", "GIANT", "SUPERGIANT",
+    "WHITE_DWARF", "BROWN_DWARF", "COMPACT_BINARY", "UNKNOWN",
+]
+
 
 # ---------------------------------------------------------------------------
 # Astrophysics & Color Science Helpers
 # ---------------------------------------------------------------------------
 def _safe_float(val, min_valid=None):
-    """Return a JSON-safe Python float or None."""
     if val is None or pd.isna(val):
         return None
     f = float(val)
@@ -60,79 +139,100 @@ def _safe_int(val):
         return None
 
 
-def estimate_teff_from_gr(g_r):
-    """Estimate effective temperature (K) from dereddened SDSS (g - r) color.
+def estimate_teff_from_color(g_r, r_i, spec_class):
+    """Estimate effective temperature (K) from dereddened SDSS colors & class."""
+    if spec_class == "L":
+        return 1800.0
+    if spec_class == "T":
+        return 1050.0
+    if spec_class == "CARBON":
+        return 3000.0
 
-    Converts g-r to approximate Johnson B-V via Jester et al. (2005) and
-    applies Ballesteros' (2012) blackbody formula.
-    """
     if g_r is None:
-        return SOLAR_TEFF
+        return {
+            "O": 32000.0, "B": 15000.0, "A": 8600.0, "F": 6400.0,
+            "G": 5650.0, "K": 4450.0, "M": 3300.0, "WD": 16000.0,
+            "CV": 14000.0,
+        }.get(spec_class, SOLAR_TEFF)
+
+    # For cool M stars, r-i tracks temperature better than saturated g-r
+    if spec_class == "M" and r_i is not None and r_i > 0.5:
+        teff = 4050.0 - 520.0 * min(r_i, 2.8)
+        return float(max(2550.0, min(3900.0, teff)))
+
     bv = 0.98 * g_r + 0.22
-    denom1 = max(0.25, 0.92 * bv + 1.70)
-    denom2 = max(0.18, 0.92 * bv + 0.62)
+    denom1 = max(0.22, 0.92 * bv + 1.70)
+    denom2 = max(0.14, 0.92 * bv + 0.62)
     teff = 4600.0 * (1.0 / denom1 + 1.0 / denom2)
-    return float(max(3200.0, min(28000.0, teff)))
+
+    if spec_class == "O":
+        return float(max(26000.0, min(36000.0, teff * 1.45)))
+    if spec_class == "WD":
+        return float(max(7000.0, min(32000.0, teff * 1.2)))
+    if spec_class == "CV":
+        return float(max(8500.0, min(26000.0, teff * 1.15)))
+    return float(max(2600.0, min(34000.0, teff)))
 
 
-def classify_size(logg):
-    """Map surface gravity (log g in dex) to a stellar size / luminosity class."""
+def classify_size_key(logg, spec_class):
+    """Return canonical size key combining exotic class & surface gravity log g."""
+    if spec_class == "WD":
+        return "WHITE_DWARF"
+    if spec_class in ("L", "T"):
+        return "BROWN_DWARF"
+    if spec_class == "CV":
+        return "COMPACT_BINARY"
     if logg is None:
-        return {
-            "key": "UNKNOWN",
-            "label": "Unmeasured",
-            "roman": "—",
-            "detail": "No log g measurement in SDSS sppParams",
-        }
+        if spec_class == "CARBON":
+            return "GIANT"
+        return "UNKNOWN"
     if logg >= 4.0:
-        return {
-            "key": "DWARF",
-            "label": "Main-Sequence Dwarf",
-            "roman": "V",
-            "detail": "Core hydrogen-burning star (Solar-type dwarf)",
-        }
+        return "DWARF"
     if logg >= 3.5:
-        return {
-            "key": "SUBGIANT",
-            "label": "Subgiant",
-            "roman": "IV",
-            "detail": "Evolving off the main sequence",
-        }
+        return "SUBGIANT"
     if logg >= 1.5:
-        return {
-            "key": "GIANT",
-            "label": "Giant",
-            "roman": "III",
-            "detail": "Expanded low-gravity convective envelope",
-        }
-    return {
-        "key": "SUPERGIANT",
-        "label": "Supergiant / Hypergiant",
-        "roman": "I–II",
-        "detail": "Extreme-radius luminous supergiant",
-    }
+        return "GIANT"
+    return "SUPERGIANT"
+
+
+def classify_size(logg, spec_class):
+    return dict(SIZE_META[classify_size_key(logg, spec_class)])
 
 
 def estimate_radius_and_luminosity(teff, logg, spec_class):
-    """Estimate R/R_sun and L/L_sun from log g, Teff, and representative mass."""
+    """Estimate R/R_sun and L/L_sun across all 13 stellar & substellar classes."""
+    if spec_class == "WD":
+        radius = 0.013  # Earth-sized degenerate remnant (~0.013 R_sun)
+        lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
+        return float(radius), float(lum), False
+
+    if spec_class == "L":
+        radius = 0.10
+        lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
+        return float(radius), float(lum), False
+
+    if spec_class == "T":
+        radius = 0.09
+        lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
+        return float(radius), float(lum), False
+
+    if spec_class == "CV":
+        radius = 0.18  # Representative compact binary / inner disk core scale
+        lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4) * 3.5
+        return float(radius), float(lum), False
+
     base_mass = {
-        "O": 20.0,
-        "B": 5.5,
-        "A": 2.0,
-        "F": 1.35,
-        "G": 1.0,
-        "K": 0.78,
-        "M": 0.45,
+        "O": 22.0, "B": 5.5, "A": 2.0, "F": 1.35,
+        "G": 1.0, "K": 0.76, "M": 0.38, "CARBON": 2.2, "OTHER": 1.2,
     }.get(spec_class, 1.1)
 
     if logg is None:
-        # Approximate main-sequence radius from spectral class
         approx_r = {
-            "O": 8.0, "B": 3.4, "A": 1.7, "F": 1.3,
-            "G": 1.0, "K": 0.82, "M": 0.5,
+            "O": 10.5, "B": 3.6, "A": 1.75, "F": 1.3,
+            "G": 1.0, "K": 0.78, "M": 0.38, "CARBON": 65.0, "OTHER": 1.2,
         }.get(spec_class, 1.0)
         lum = (approx_r ** 2) * ((teff / SOLAR_TEFF) ** 4)
-        return approx_r, lum, False
+        return float(approx_r), float(lum), False
 
     mass = base_mass
     if logg < 3.5:
@@ -140,17 +240,27 @@ def estimate_radius_and_luminosity(teff, logg, spec_class):
     if logg < 1.5:
         mass = max(mass, 8.0)
 
-    # g / g_sun = (M / M_sun) / (R / R_sun)^2
     g_ratio = 10.0 ** (logg - SOLAR_LOGG)
     radius = math.sqrt(mass / max(g_ratio, 1e-6))
-    radius = float(max(0.25, min(350.0, radius)))
+    radius = float(max(0.15, min(350.0, radius)))
     lum = float((radius ** 2) * ((teff / SOLAR_TEFF) ** 4))
     return radius, lum, True
 
 
-def kelvin_to_rgb(kelvin):
-    """Approximate sRGB blackbody color [0..1] for a stellar effective temperature."""
-    t = max(2500.0, min(35000.0, float(kelvin))) / 100.0
+def kelvin_to_rgb(kelvin, spec_class=None):
+    """Approximate sRGB color [0..1] for stellar and substellar temperatures."""
+    if spec_class == "T" or kelvin < 1350.0:
+        # Methane-absorbed optical/near-IR deep magenta-crimson glow
+        rgb = [0.58, 0.18, 0.34]
+        return rgb, "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
+    if spec_class == "L" or kelvin < 2200.0:
+        rgb = [0.84, 0.25, 0.14]
+        return rgb, "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
+    if spec_class == "CARBON":
+        rgb = [0.96, 0.36, 0.16]
+        return rgb, "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
+
+    t = max(2400.0, min(36000.0, float(kelvin))) / 100.0
     if t <= 66.0:
         r = 255.0
         g = 99.4708025861 * math.log(max(t, 1.0)) - 161.1195681661
@@ -185,7 +295,7 @@ class _ObservatoryHTTPHandler(http.server.SimpleHTTPRequestHandler):
     }
 
     def log_message(self, format, *args):
-        return  # Keep console clean
+        return
 
 
 class _ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -209,13 +319,16 @@ class StarObservatoryAPI:
     """Exposed to JavaScript as window.pywebview.api.*."""
 
     def __init__(self, data_path, model_path, thresholds_path=None,
-                 max_mag_err=0.05, include_no_size=False):
+                 max_mag_err=None, err_bands=None, require_logg=False):
         self.data_path = Path(data_path)
         self.model_path = Path(model_path)
         self.thresholds_path = Path(thresholds_path) if thresholds_path else None
-        self.max_mag_err = max_mag_err
-        self.include_no_size = include_no_size
+        self.max_mag_err_arg = max_mag_err
+        self.err_bands_arg = err_bands
+        self.require_logg = require_logg
 
+        self.max_mag_err = None
+        self.err_bands = "ugriz"
         self.bundle = None
         self.thresholds = None
         self.df = None
@@ -237,31 +350,52 @@ class StarObservatoryAPI:
                 else:
                     self.thresholds = None
 
-                # Support both older and updated signatures of src.data.load_dataset
+                # Inherit the exact photometric filter used during training unless overridden
+                max_err = (
+                    self.bundle.get("max_mag_err", 0.05)
+                    if self.max_mag_err_arg is None
+                    else self.max_mag_err_arg
+                )
+                if max_err is not None and max_err <= 0:
+                    max_err = None
+                err_bands = self.err_bands_arg or self.bundle.get("err_bands", "ugriz")
+                self.max_mag_err = max_err
+                self.err_bands = err_bands
+
                 sig = inspect.signature(load_dataset)
-                kwargs = {"keep_classes": self.bundle["classes"]}
-                if "max_mag_err" in sig.parameters and self.max_mag_err and self.max_mag_err > 0:
-                    kwargs["max_mag_err"] = self.max_mag_err
+                kwargs = {"keep_classes": self.bundle["classes"], "min_count": 1}
+                if "max_mag_err" in sig.parameters and max_err is not None:
+                    kwargs["max_mag_err"] = max_err
+                if "err_bands" in sig.parameters:
+                    kwargs["err_bands"] = err_bands
 
                 df = load_dataset(self.data_path, **kwargs)
-                if not self.include_no_size and "loggadop" in df.columns:
+                if self.require_logg and "loggadop" in df.columns:
                     df = df[df["loggadop"] > -100].reset_index(drop=True)
 
                 if len(df) == 0:
                     raise RuntimeError("No stars remained after catalog filtering.")
 
                 self.df = df
-                if "loggadop" in df.columns:
-                    logg_vals = df["loggadop"].to_numpy()
-                    keys = np.full(len(df), "UNKNOWN", dtype=object)
-                    valid = (~np.isnan(logg_vals)) & (logg_vals > -100)
-                    keys[valid & (logg_vals >= 4.0)] = "DWARF"
-                    keys[valid & (logg_vals >= 3.5) & (logg_vals < 4.0)] = "SUBGIANT"
-                    keys[valid & (logg_vals >= 1.5) & (logg_vals < 3.5)] = "GIANT"
-                    keys[valid & (logg_vals < 1.5)] = "SUPERGIANT"
-                    self.size_keys = keys
-                else:
-                    self.size_keys = np.full(len(df), "UNKNOWN", dtype=object)
+                spec_arr = df["spec_class"].to_numpy()
+                logg_arr = (
+                    df["loggadop"].to_numpy()
+                    if "loggadop" in df.columns
+                    else np.full(len(df), np.nan)
+                )
+
+                keys = np.full(len(df), "UNKNOWN", dtype=object)
+                valid = (~np.isnan(logg_arr)) & (logg_arr > -100)
+                keys[valid & (logg_arr >= 4.0)] = "DWARF"
+                keys[valid & (logg_arr >= 3.5) & (logg_arr < 4.0)] = "SUBGIANT"
+                keys[valid & (logg_arr >= 1.5) & (logg_arr < 3.5)] = "GIANT"
+                keys[valid & (logg_arr < 1.5)] = "SUPERGIANT"
+                # Carbon stars without logg default to Giant; exotic classes override
+                keys[(~valid) & (spec_arr == "CARBON")] = "GIANT"
+                keys[spec_arr == "WD"] = "WHITE_DWARF"
+                keys[(spec_arr == "L") | (spec_arr == "T")] = "BROWN_DWARF"
+                keys[spec_arr == "CV"] = "COMPACT_BINARY"
+                self.size_keys = keys
 
                 self._ready = True
                 self._error = None
@@ -275,14 +409,16 @@ class StarObservatoryAPI:
         class_counts = {
             c: int((self.df["spec_class"] == c).sum()) for c in classes_ordered
         }
-        size_order = ["DWARF", "SUBGIANT", "GIANT", "SUPERGIANT", "UNKNOWN"]
-        size_counts = {
-            k: int((self.size_keys == k).sum())
-            for k in size_order
-            if int((self.size_keys == k).sum()) > 0
-        }
+        size_options = []
+        for k in SIZE_ORDER:
+            cnt = int((self.size_keys == k).sum())
+            if cnt > 0:
+                size_options.append({
+                    "key": k,
+                    "label": SIZE_META[k]["short"],
+                    "count": cnt,
+                })
 
-        # Pick an engaging initial star (prefer a star with valid Teff & log g)
         initial_idx = int(self.rng.integers(0, len(self.df)))
         if "teffadop" in self.df.columns:
             good = np.flatnonzero(self.df["teffadop"].to_numpy() > 0)
@@ -297,9 +433,11 @@ class StarObservatoryAPI:
                 "total": int(len(self.df)),
                 "classes": classes_ordered,
                 "class_counts": class_counts,
-                "size_counts": size_counts,
+                "class_names": {c: CLASS_DISPLAY_NAMES.get(c, c) for c in classes_ordered},
+                "size_options": size_options,
                 "data_file": self.data_path.name,
                 "max_mag_err": self.max_mag_err,
+                "err_bands": self.err_bands,
             },
             "model": {
                 "file": self.model_path.name,
@@ -362,7 +500,6 @@ class StarObservatoryAPI:
         }
 
     def step_star(self, current_index, delta, class_filter="ALL", size_filter="ALL"):
-        """Move forward/backward in the catalog (respecting active filters if set)."""
         if not self._ready:
             return {"ok": False, "error": "Catalog not ready."}
         cur = int(current_index)
@@ -418,12 +555,17 @@ class StarObservatoryAPI:
         i_z = (i_mag - z) if (i_mag is not None and z is not None) else None
 
         teff_measured = _safe_float(row.get("teffadop"), min_valid=0.0)
-        if teff_measured is not None:
+        # SEGUE sppParams Teff is unreliable for ultra-cool L/T, WD, CV, and O templates
+        trust_teff = (
+            teff_measured is not None
+            and pred_cls not in ("L", "T", "WD", "CV", "O", "CARBON")
+        )
+        if trust_teff:
             teff_effective = teff_measured
             teff_source = "SDSS sppParams"
         else:
-            teff_effective = estimate_teff_from_gr(g_r)
-            teff_source = "Estimated from g−r"
+            teff_effective = estimate_teff_from_color(g_r, r_i, pred_cls)
+            teff_source = "Class / color model"
 
         logg = _safe_float(row.get("loggadop"), min_valid=-100.0)
         feh = _safe_float(row.get("fehadop"), min_valid=-100.0)
@@ -431,11 +573,11 @@ class StarObservatoryAPI:
         ra = _safe_float(row.get("ra"))
         dec = _safe_float(row.get("dec"))
 
-        size_info = classify_size(logg)
+        size_info = classify_size(logg, pred_cls)
         radius_solar, lum_solar, radius_from_logg = estimate_radius_and_luminosity(
             teff_effective, logg, pred_cls
         )
-        rgb, hex_color = kelvin_to_rgb(teff_effective)
+        rgb, hex_color = kelvin_to_rgb(teff_effective, pred_cls)
 
         return {
             "index": int(idx),
@@ -447,6 +589,7 @@ class StarObservatoryAPI:
             "coordinates": {"ra": ra, "dec": dec},
             "classification": {
                 "predicted": pred_cls,
+                "predicted_name": CLASS_DISPLAY_NAMES.get(pred_cls, pred_cls),
                 "true_class": true_cls,
                 "subclass": subclass_raw,
                 "match": pred_cls == true_cls,
@@ -455,8 +598,9 @@ class StarObservatoryAPI:
             },
             "size": size_info,
             "physics": {
+                "spec_class": pred_cls,
                 "teff_k": float(teff_effective),
-                "teff_measured": teff_measured is not None,
+                "teff_measured": bool(trust_teff),
                 "teff_source": teff_source,
                 "logg": logg,
                 "feh": feh,
@@ -464,6 +608,7 @@ class StarObservatoryAPI:
                 "radius_solar": float(radius_solar),
                 "luminosity_solar": float(lum_solar),
                 "radius_from_logg": bool(radius_from_logg),
+                "has_accretion_disk": pred_cls == "CV",
                 "color_rgb": rgb,
                 "color_hex": hex_color,
             },
@@ -478,15 +623,18 @@ class StarObservatoryAPI:
 # Auto-discovery & CLI Entrypoint
 # ---------------------------------------------------------------------------
 def resolve_default_model():
-    preferred = Path("models/err_005_forest/model_B_forest_nocw.joblib")
-    if preferred.exists():
-        return preferred
+    for preferred in (
+        Path("models/all13_forest/model_B_forest_nocw.joblib"),
+        Path("models/err_005_forest/model_B_forest_nocw.joblib"),
+    ):
+        if preferred.exists():
+            return preferred
     models_dir = Path("models")
     if models_dir.exists():
         found = sorted(models_dir.rglob("model_*.joblib"))
         if found:
             return found[0]
-    return preferred
+    return Path("models/all13_forest/model_B_forest_nocw.joblib")
 
 
 def resolve_default_thresholds(model_path: Path):
@@ -501,10 +649,12 @@ def parse_args():
     p.add_argument("--model", default=None, help="Path to saved .joblib model (auto-detected if omitted)")
     p.add_argument("--thresholds", default=None, help="Optional thresholds .json (auto-detected if present)")
     p.add_argument("--no-thresholds", action="store_true", help="Disable auto-loading thresholds JSON")
-    p.add_argument("--max-mag-err", type=float, default=0.05,
-                   help="Photometric error cut (0 to disable)")
-    p.add_argument("--include-no-size", action="store_true",
-                   help="Include stars without a valid loggadop measurement")
+    p.add_argument("--max-mag-err", type=float, default=None,
+                   help="Photometric error cut (defaults to the model's training setting; 0 to disable)")
+    p.add_argument("--err-bands", choices=list(ERR_BAND_SETS), default=None,
+                   help="Error filter bands (defaults to the model's training setting)")
+    p.add_argument("--require-logg", action="store_true",
+                   help="Hide stars without a valid loggadop measurement")
     p.add_argument("--debug", action="store_true", help="Enable WebView developer tools")
     return p.parse_args()
 
@@ -525,7 +675,8 @@ def main():
         model_path=model_path,
         thresholds_path=thresholds_path,
         max_mag_err=args.max_mag_err,
-        include_no_size=args.include_no_size,
+        err_bands=args.err_bands,
+        require_logg=args.require_logg,
     )
 
     webview.create_window(

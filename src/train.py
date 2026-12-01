@@ -1,9 +1,11 @@
 """Training, evaluation and saving of the classifiers.
 
 Usage (from the project root):
-    python -m src.train --data data/stars_dr17.csv
-    python -m src.train --scenario B --classes B A F G --tune
-    python -m src.train --model forest
+    # All 13 SDSS stellar classes (use --err-bands griz so cool M/L/T/Carbon stars survive)
+    python -m src.train --data data/stars_dr17_err.csv --max-mag-err 0.05 --err-bands griz --scenario B --model forest --classes all --class-weight none --max-depth 14 --out models/all13_forest
+
+    # Original 4-class benchmark
+    python -m src.train --data data/stars_dr17_err.csv --max-mag-err 0.05 --scenario B --classes B A F G --class-weight none --max-depth 12 --out models/err_005_forest --model forest
 """
 import argparse
 from pathlib import Path
@@ -19,7 +21,7 @@ from sklearn.metrics import ConfusionMatrixDisplay, classification_report, f1_sc
 from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
 from sklearn.tree import DecisionTreeClassifier
 
-from .data import ID_COLUMNS, VALID_CLASSES, load_dataset
+from .data import ERR_BAND_SETS, ID_COLUMNS, VALID_CLASSES, load_dataset
 from .features import SCENARIOS, build_features
 
 
@@ -68,10 +70,11 @@ def evaluate(model, X_test, y_test, tag, out_dir):
     y_pred = model.predict(X_test)
     print(classification_report(y_test, y_pred, labels=labels, zero_division=0))
 
-    fig, ax = plt.subplots(figsize=(6, 5))
+    size = max(6.0, 0.78 * len(labels))
+    fig, ax = plt.subplots(figsize=(size + 1.0, size))
     ConfusionMatrixDisplay.from_predictions(
         y_test, y_pred, labels=labels, normalize="true",
-        values_format=".2f", cmap="Blues", ax=ax)
+        values_format=".2f", cmap="Blues", ax=ax, xticks_rotation=45)
     ax.set_title(f"Confusion matrix (row-normalised) - {tag}")
     fig.tight_layout()
     fig.savefig(out_dir / f"confusion_{tag}.png", dpi=150)
@@ -95,7 +98,7 @@ def save_predictions(model, X_test, y_test, ids, tag, out_dir, n_show=15):
     out.to_csv(path, index=False)
     print(f"  Correct: {int(out['correct'].sum())}/{len(out)} test stars -> saved to {path}")
     shown = ["true_class", "predicted_class", "correct"] + [c for c in out.columns if c.startswith("proba_")]
-    print(out[shown].sample(min(n_show, len(out)), random_state=0).to_string())
+    print(out[shown[:9]].sample(min(n_show, len(out)), random_state=0).to_string())
 
 
 # -------------------------------------------------------------- pipeline
@@ -103,7 +106,15 @@ def run(args):
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    df = load_dataset(args.data, args.classes, args.min_count, args.min_sn, args.sn_column, args.max_mag_err)
+    df = load_dataset(
+        args.data,
+        keep_classes=args.classes,
+        min_count=args.min_count,
+        min_sn=args.min_sn,
+        sn_column=args.sn_column,
+        max_mag_err=args.max_mag_err,
+        err_bands=args.err_bands,
+    )
     y = df["spec_class"]
 
     # One single split, shared by all scenarios, so that scores are comparable.
@@ -136,6 +147,8 @@ def run(args):
             "classes": list(model.classes_),
             "scenario": sc,
             "model_name": args.model,
+            "max_mag_err": args.max_mag_err,
+            "err_bands": args.err_bands,
         }, out_dir / f"model_{tag}.joblib")
 
         if args.model == "tree" and not args.tune:
@@ -150,19 +163,23 @@ def run(args):
 
 def parse_args():
     p = argparse.ArgumentParser(description="Train spectral-class classifiers on SDSS DR17 stars.")
-    p.add_argument("--data", default="data/stars_dr17.csv")
+    p.add_argument("--data", default="data/stars_dr17_err.csv")
     p.add_argument("--out", default="models", help="output folder for models and figures")
     p.add_argument("--scenario", choices=list(SCENARIOS) + ["all"], default="all")
     p.add_argument("--model", choices=["tree", "forest"], default="tree")
-    p.add_argument("--classes", nargs="+", default=None, help="e.g. --classes B A F G")
-    p.add_argument("--min-count", type=int, default=50, help="drop classes with fewer samples")
+    p.add_argument("--classes", nargs="+", default=None,
+                   help="e.g. --classes all, or --classes O B A F G K M L T WD CARBON CV OTHER")
+    p.add_argument("--min-count", type=int, default=30,
+                   help="drop classes with fewer samples (default 30 keeps L, T, OTHER)")
     p.add_argument("--min-sn", type=float, default=None,
-                   help="keep only spectra with signal-to-noise >= this value (needs the column in the CSV)")
+                   help="keep only spectra with signal-to-noise >= this value")
     p.add_argument("--sn-column", default="snmedian",
                    help="name of the signal-to-noise column in the CSV (case-insensitive)")
     p.add_argument("--max-mag-err", type=float, default=None,
-                   help="keep only stars with modelMagErr <= this value in all 5 bands")
-    p.add_argument("--max-depth", type=int, default=8, help="used when --tune is off")
+                   help="keep only stars with modelMagErr <= this value across --err-bands")
+    p.add_argument("--err-bands", choices=list(ERR_BAND_SETS), default="ugriz",
+                   help="bands checked by --max-mag-err: 'griz' keeps cool M/L/T/Carbon stars")
+    p.add_argument("--max-depth", type=int, default=12, help="used when --tune is off")
     p.add_argument("--class-weight", choices=["balanced", "none"], default="balanced",
                    help="balanced favours rare classes (lower accuracy); none keeps natural frequencies")
     p.add_argument("--tune", action="store_true", help="GridSearchCV (slower)")

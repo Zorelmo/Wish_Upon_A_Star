@@ -12,6 +12,7 @@ const state = {
   sunRef: false,
   classFilter: 'ALL',
   sizeFilter: 'ALL',
+  showAllProbs: false,
   toastTimer: null,
 };
 
@@ -47,10 +48,13 @@ const dom = {
   truthBadge: $('truth-badge'),
   starColorBar: $('star-color-bar'),
   valPredClass: $('val-pred-class'),
+  valClassSuffix: $('val-class-suffix'),
+  valPredName: $('val-pred-name'),
   valConfidence: $('val-confidence'),
   valSizeLabel: $('val-size-label'),
   valSizeSub: $('val-size-sub'),
   modelCaption: $('model-caption'),
+  btnProbExpand: $('btn-prob-expand'),
   probBars: $('prob-bars'),
 
   teffSourceNote: $('teff-source-note'),
@@ -117,7 +121,8 @@ function fmtLuminosity(lum) {
   if (lum >= 1000) return `${Math.round(lum).toLocaleString()} L☉`;
   if (lum >= 10) return `${lum.toFixed(1)} L☉`;
   if (lum >= 0.1) return `${lum.toFixed(2)} L☉`;
-  return `${lum.toFixed(3)} L☉`;
+  if (lum >= 0.001) return `${lum.toFixed(4)} L☉`;
+  return `${lum.toExponential(1)} L☉`;
 }
 
 function showToast(msg, isError = false) {
@@ -133,38 +138,27 @@ function showToast(msg, isError = false) {
 // ---------------------------------------------------------------------------
 // Render Star Telemetry into UI & 3D Scene
 // ---------------------------------------------------------------------------
-function renderStar(star) {
-  state.star = star;
+function renderProbabilityBars(cls) {
+  dom.probBars.innerHTML = '';
+  const allItems = cls.probabilities || [];
+  const canCollapse = allItems.length > 6;
 
-  // Update 3D visualization & floating star label
-  dom.labelPrimaryText.textContent = `#${star.index}`;
-  if (scene) {
-    scene.setStarPhysics(star.physics);
+  dom.btnProbExpand.classList.toggle('hidden', !canCollapse);
+  if (canCollapse) {
+    dom.btnProbExpand.textContent = state.showAllProbs ? 'Top 5' : `All ${allItems.length}`;
   }
 
-  // Header breadcrumb & index input
-  const id = star.sdss_id;
-  const plateStr = id.plate !== null ? `PLATE ${id.plate} · MJD ${id.mjd} · FIBER ${id.fiber}` : 'SDSS DR17';
-  dom.headerCrumb.textContent = `STAR #${star.index.toLocaleString()} · ${plateStr}`;
-  dom.indexInput.value = String(star.index);
+  let items = allItems;
+  if (canCollapse && !state.showAllProbs) {
+    items = [...allItems].sort((a, b) => b.prob - a.prob).slice(0, 5);
+    // Always ensure the predicted class is visible even if threshold-forced below top 5
+    if (!items.some((x) => x.cls === cls.predicted)) {
+      const predItem = allItems.find((x) => x.cls === cls.predicted);
+      if (predItem) items[items.length - 1] = predItem;
+    }
+  }
 
-  // Classification hero
-  const cls = star.classification;
-  dom.valPredClass.textContent = cls.predicted;
-  dom.valConfidence.textContent = `Confidence ${(cls.confidence * 100).toFixed(1)}%`;
-  dom.starColorBar.style.backgroundColor = star.physics.color_hex;
-
-  dom.truthBadge.textContent = cls.match
-    ? `MATCH · SDSS ${cls.true_class}`
-    : `MISS · SDSS ${cls.true_class}`;
-  dom.truthBadge.className = `truth-tag mono ${cls.match ? 'match' : 'miss'}`;
-
-  dom.valSizeLabel.textContent = star.size.label;
-  dom.valSizeSub.textContent = `Luminosity Class ${star.size.roman}`;
-
-  // Probability bars (with optional tuned threshold tick mark)
-  dom.probBars.innerHTML = '';
-  for (const item of cls.probabilities) {
+  for (const item of items) {
     const pct = Math.max(0, Math.min(100, item.prob * 100));
     const isPred = item.cls === cls.predicted;
 
@@ -198,14 +192,49 @@ function renderStar(star) {
     row.append(label, track, pctEl);
     dom.probBars.appendChild(row);
   }
+}
+
+function renderStar(star) {
+  state.star = star;
+
+  // Update 3D visualization & floating star label
+  dom.labelPrimaryText.textContent = `#${star.index}`;
+  if (scene) {
+    scene.setStarPhysics(star.physics);
+  }
+
+  // Header breadcrumb & index input
+  const id = star.sdss_id;
+  const plateStr = id.plate !== null ? `PLATE ${id.plate} · MJD ${id.mjd} · FIBER ${id.fiber}` : 'SDSS DR17';
+  dom.headerCrumb.textContent = `STAR #${star.index.toLocaleString()} · ${plateStr}`;
+  dom.indexInput.value = String(star.index);
+
+  // Classification hero
+  const cls = star.classification;
+  dom.valPredClass.textContent = cls.predicted;
+  dom.valPredClass.classList.toggle('is-long', cls.predicted.length > 2);
+  dom.valClassSuffix.textContent = cls.predicted.length === 1 ? 'TYPE' : 'CLASS';
+  dom.valPredName.textContent = cls.predicted_name || cls.predicted;
+  dom.valConfidence.textContent = `Confidence ${(cls.confidence * 100).toFixed(1)}%`;
+  dom.starColorBar.style.backgroundColor = star.physics.color_hex;
+
+  dom.truthBadge.textContent = cls.match
+    ? `MATCH · SDSS ${cls.true_class}`
+    : `MISS · SDSS ${cls.true_class}`;
+  dom.truthBadge.className = `truth-tag mono ${cls.match ? 'match' : 'miss'}`;
+
+  dom.valSizeLabel.textContent = star.size.label;
+  dom.valSizeSub.textContent = `Class ${star.size.roman}`;
+
+  renderProbabilityBars(cls);
 
   // Physical properties
   const p = star.physics;
-  dom.teffSourceNote.textContent = p.teff_measured ? 'SDSS SPPPARAMS' : 'EST. FROM g−r';
+  dom.teffSourceNote.textContent = p.teff_measured ? 'SDSS SPPPARAMS' : 'COLOR / CLASS EST.';
   dom.valTeff.textContent = `${Math.round(p.teff_k).toLocaleString()} K`;
   dom.valLogg.textContent = fmtNum(p.logg, 2, ' dex');
   dom.valFeh.textContent = fmtSigned(p.feh, 2, ' dex');
-  dom.valRadius.textContent = `${fmtNum(p.radius_solar, 2)} R☉`;
+  dom.valRadius.textContent = `${fmtNum(p.radius_solar, p.radius_solar < 0.1 ? 3 : 2)} R☉`;
   dom.valLuminosity.textContent = fmtLuminosity(p.luminosity_solar);
   dom.valSn.textContent = fmtNum(p.sn_median, 1);
 
@@ -345,6 +374,11 @@ function bindEvents() {
   dom.btnPlayPause.addEventListener('click', togglePause);
   dom.btnHudPlay.addEventListener('click', togglePause);
   dom.btnSunRef.addEventListener('click', toggleSunRef);
+
+  dom.btnProbExpand.addEventListener('click', () => {
+    state.showAllProbs = !state.showAllProbs;
+    if (state.star) renderProbabilityBars(state.star.classification);
+  });
 
   dom.btnResetView.addEventListener('click', () => {
     if (scene) scene.resetCamera();
@@ -489,8 +523,16 @@ async function bootstrap() {
     const opt = document.createElement('option');
     opt.value = cls;
     const count = res.catalog.class_counts[cls] || 0;
-    opt.textContent = `Class ${cls} (${count.toLocaleString()})`;
+    opt.textContent = `${cls} (${count.toLocaleString()})`;
     dom.filterClass.appendChild(opt);
+  }
+
+  // Populate size class filter dropdown dynamically from catalog contents
+  for (const sz of (res.catalog.size_options || [])) {
+    const opt = document.createElement('option');
+    opt.value = sz.key;
+    opt.textContent = `${sz.label} (${sz.count.toLocaleString()})`;
+    dom.filterSize.appendChild(opt);
   }
 
   const hasThresh = Object.keys(res.model.thresholds || {}).length > 0;
