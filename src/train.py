@@ -13,12 +13,13 @@ import matplotlib
 
 matplotlib.use("Agg")  # no display needed: figures are saved to files
 import matplotlib.pyplot as plt
+import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import ConfusionMatrixDisplay, classification_report, f1_score
 from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
 from sklearn.tree import DecisionTreeClassifier
 
-from .data import VALID_CLASSES, load_dataset
+from .data import ID_COLUMNS, VALID_CLASSES, load_dataset
 from .features import SCENARIOS, build_features
 
 
@@ -79,6 +80,24 @@ def evaluate(model, X_test, y_test, tag, out_dir):
     return f1_score(y_test, y_pred, average="macro", zero_division=0)
 
 
+def save_predictions(model, X_test, y_test, ids, tag, out_dir, n_show=15):
+    """Save one row per TEST star: true class, prediction, probabilities, features."""
+    out = ids.copy()
+    out["true_class"] = y_test
+    out["predicted_class"] = model.predict(X_test)
+    out["correct"] = out["true_class"] == out["predicted_class"]
+    proba = model.predict_proba(X_test)
+    for i, cls in enumerate(model.classes_):
+        out[f"proba_{cls}"] = proba[:, i].round(3)
+    out = out.join(X_test.round(3))
+
+    path = out_dir / f"test_predictions_{tag}.csv"
+    out.to_csv(path, index=False)
+    print(f"  Correct: {int(out['correct'].sum())}/{len(out)} test stars -> saved to {path}")
+    shown = ["true_class", "predicted_class", "correct"] + [c for c in out.columns if c.startswith("proba_")]
+    print(out[shown].sample(min(n_show, len(out)), random_state=0).to_string())
+
+
 # -------------------------------------------------------------- pipeline
 def run(args):
     out_dir = Path(args.out)
@@ -102,6 +121,9 @@ def run(args):
         model = fit_model(est, grid, X.loc[train_idx], y.loc[train_idx], args.tune, args.seed)
 
         summary[sc] = evaluate(model, X.loc[test_idx], y.loc[test_idx], tag, out_dir)
+        id_cols = [c for c in ID_COLUMNS if c in df.columns]
+        save_predictions(model, X.loc[test_idx], y.loc[test_idx],
+                         df.loc[test_idx, id_cols], tag, out_dir)
 
         joblib.dump({
             "model": model,
