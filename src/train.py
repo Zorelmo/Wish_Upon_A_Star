@@ -103,7 +103,7 @@ def run(args):
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    df = load_dataset(args.data, args.classes, args.min_count)
+    df = load_dataset(args.data, args.classes, args.min_count, args.min_sn, args.sn_column)
     y = df["spec_class"]
 
     # One single split, shared by all scenarios, so that scores are comparable.
@@ -156,6 +156,10 @@ def parse_args():
     p.add_argument("--model", choices=["tree", "forest"], default="tree")
     p.add_argument("--classes", nargs="+", default=None, help="e.g. --classes B A F G")
     p.add_argument("--min-count", type=int, default=50, help="drop classes with fewer samples")
+    p.add_argument("--min-sn", type=float, default=None,
+                   help="keep only spectra with signal-to-noise >= this value (needs the column in the CSV)")
+    p.add_argument("--sn-column", default="snmedian",
+                   help="name of the signal-to-noise column in the CSV (case-insensitive)")
     p.add_argument("--max-depth", type=int, default=8, help="used when --tune is off")
     p.add_argument("--class-weight", choices=["balanced", "none"], default="balanced",
                    help="balanced favours rare classes (lower accuracy); none keeps natural frequencies")

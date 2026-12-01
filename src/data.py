@@ -52,6 +52,18 @@ def clean(df):
     return df[in_range]
 
 
+def filter_signal_to_noise(df, column, min_sn):
+    """Keep only spectra whose signal-to-noise column is >= min_sn (rows with NaN are dropped)."""
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' not found in the CSV. Available: {list(df.columns)}")
+    print(f"Distribution of '{column}':")
+    print(df[column].describe(percentiles=[0.25, 0.5, 0.75]).round(2).to_string())
+    before = len(df)
+    df = df[df[column] >= min_sn]
+    print(f"S/N filter ({column} >= {min_sn}): {before} -> {len(df)} rows")
+    return df
+
+
 def select_classes(df, keep=None, min_count=50):
     """Restrict to chosen classes and drop classes with too few samples.
 
@@ -68,13 +80,15 @@ def select_classes(df, keep=None, min_count=50):
     return df
 
 
-def load_dataset(path, keep_classes=None, min_count=50):
+def load_dataset(path, keep_classes=None, min_count=50, min_sn=None, sn_column="snmedian"):
     """Full data pipeline. Returns a DataFrame ready for feature building."""
     df = load_raw(path)
     check_columns(df)
     print(f"Raw rows: {len(df)}")
     df = add_spectral_class(df)
     df = clean(df)
+    if min_sn is not None:
+        df = filter_signal_to_noise(df, sn_column.lower(), min_sn)
     df = select_classes(df, keep_classes, min_count)
     # Expose the dereddened magnitudes under the short names used everywhere else.
     df = df.rename(columns={f"dered_{b}": b for b in BANDS})
