@@ -2,9 +2,15 @@
 data/*.csv
 data/*.csv.gz
 data/*.parquet
-models/*
 # Python
 __pycache__/
+.venv/
+build/
+dist/
+*.spec
+*.zip
+data/
+models/
 
 # Editors and OS
 .vscode/
