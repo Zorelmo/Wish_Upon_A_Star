@@ -15,6 +15,7 @@ import inspect
 import math
 import re
 import socketserver
+import sys
 import threading
 from pathlib import Path
 
@@ -32,7 +33,9 @@ except ImportError as exc:
 from .data import ERR_BAND_SETS, VALID_CLASSES, load_dataset
 from .predict import load_model, load_thresholds, predict
 
-UI_DIR = Path(__file__).resolve().parent / "ui"
+# Resolves to repo root in dev, and PyInstaller's _internal/ dir when frozen
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+UI_DIR = BUNDLE_DIR / "src" / "ui"
 SOLAR_TEFF = 5778.0
 SOLAR_LOGG = 4.438
 
@@ -432,6 +435,11 @@ class StarObservatoryAPI:
                 return self._build_init_payload()
             try:
                 self.bundle = load_model(self.model_path)
+                # Single-star inference is faster and freeze-safe on Windows with n_jobs=1
+                model_obj = self.bundle.get("model")
+                if model_obj is not None and hasattr(model_obj, "n_jobs"):
+                    model_obj.n_jobs = 1
+
                 if self.thresholds_path and self.thresholds_path.exists():
                     self.thresholds = load_thresholds(self.thresholds_path)
                 else:
@@ -446,6 +454,14 @@ class StarObservatoryAPI:
                 if max_err is not None and max_err <= 0:
                     max_err = None
                 err_bands = self.err_bands_arg or self.bundle.get("err_bands", "ugriz")
+
+                # If a slim release CSV omitted modelmagerr_* columns, skip re-filtering
+                if max_err is not None and self.data_path.exists():
+                    cols = {c.strip().lower() for c in pd.read_csv(self.data_path, nrows=0).columns}
+                    needed_err = {f"modelmagerr_{b}" for b in ERR_BAND_SETS.get(str(err_bands).lower(), [])}
+                    if not needed_err.issubset(cols):
+                        max_err = None
+
                 self.max_mag_err = max_err
                 self.err_bands = err_bands
 
@@ -720,19 +736,38 @@ class StarObservatoryAPI:
 # ---------------------------------------------------------------------------
 # Auto-discovery & CLI Entrypoint
 # ---------------------------------------------------------------------------
+def resolve_default_data():
+    is_frozen = bool(getattr(sys, "frozen", False))
+    candidates = (
+        (
+            BUNDLE_DIR / "data/catalog_release.csv",
+            BUNDLE_DIR / "data/stars_dr17_err.csv",
+        )
+        if is_frozen
+        else (
+            BUNDLE_DIR / "data/stars_dr17_err.csv",
+            BUNDLE_DIR / "data/catalog_release.csv",
+        )
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
 def resolve_default_model():
     for preferred in (
-        Path("models/all13_forest/model_B_forest_nocw.joblib"),
-        Path("models/err_005_forest/model_B_forest_nocw.joblib"),
+        BUNDLE_DIR / "models/all13_forest/model_B_forest_nocw.joblib",
+        BUNDLE_DIR / "models/err_005_forest/model_B_forest_nocw.joblib",
     ):
         if preferred.exists():
             return preferred
-    models_dir = Path("models")
+    models_dir = BUNDLE_DIR / "models"
     if models_dir.exists():
         found = sorted(models_dir.rglob("model_*.joblib"))
         if found:
             return found[0]
-    return Path("models/all13_forest/model_B_forest_nocw.joblib")
+    return BUNDLE_DIR / "models/all13_forest/model_B_forest_nocw.joblib"
 
 
 def resolve_default_thresholds(model_path: Path):
@@ -743,7 +778,7 @@ def resolve_default_thresholds(model_path: Path):
 
 def parse_args():
     p = argparse.ArgumentParser(description="Launch the Wish Upon A Star 3D Observatory UI.")
-    p.add_argument("--data", default="data/stars_dr17_err.csv", help="Path to SDSS DR17 CSV")
+    p.add_argument("--data", default=str(resolve_default_data()), help="Path to SDSS DR17 CSV")
     p.add_argument("--model", default=None, help="Path to saved .joblib model (auto-detected if omitted)")
     p.add_argument("--thresholds", default=None, help="Optional thresholds .json (auto-detected if present)")
     p.add_argument("--no-thresholds", action="store_true", help="Disable auto-loading thresholds JSON")
