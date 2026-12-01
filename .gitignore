@@ -2,7 +2,7 @@
 data/*.csv
 data/*.csv.gz
 data/*.parquet
-
+models/*
 # Python
 __pycache__/
 
