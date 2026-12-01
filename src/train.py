@@ -1,7 +1,7 @@
 """Training, evaluation and saving of the classifiers.
 
 Usage (from the project root):
-    python -m src.train --data data/stars_dr17_v2.csv
+    python -m src.train --data data/stars_dr17.csv
     python -m src.train --scenario B --classes B A F G --tune
     python -m src.train --model forest
 """
@@ -145,7 +145,7 @@ def run(args):
 
 def parse_args():
     p = argparse.ArgumentParser(description="Train spectral-class classifiers on SDSS DR17 stars.")
-    p.add_argument("--data", default="data/stars_dr17_v2.csv")
+    p.add_argument("--data", default="data/stars_dr17.csv")
     p.add_argument("--out", default="models", help="output folder for models and figures")
     p.add_argument("--scenario", choices=list(SCENARIOS) + ["all"], default="all")
     p.add_argument("--model", choices=["tree", "forest"], default="tree")
