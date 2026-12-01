@@ -1,0 +1,140 @@
+"""Training, evaluation and saving of the classifiers.
+
+Usage (from the project root):
+    python -m src.train --data data/stars_dr17_v2.csv
+    python -m src.train --scenario B --classes B A F G --tune
+    python -m src.train --model forest
+"""
+import argparse
+from pathlib import Path
+
+import joblib
+import matplotlib
+
+matplotlib.use("Agg")  # no display needed: figures are saved to files
+import matplotlib.pyplot as plt
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, f1_score
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
+from sklearn.tree import DecisionTreeClassifier
+
+from .data import VALID_CLASSES, load_dataset
+from .features import SCENARIOS, build_features
+
+
+# ---------------------------------------------------------------- models
+def make_estimator(name, seed, max_depth):
+    """Return (estimator, hyperparameter grid for GridSearchCV)."""
+    if name == "tree":
+        est = DecisionTreeClassifier(
+            max_depth=max_depth, min_samples_leaf=5,
+            class_weight="balanced", random_state=seed)
+        grid = {
+            "max_depth": [4, 6, 8, 10, 15, None],
+            "min_samples_leaf": [1, 5, 20, 50],
+            "criterion": ["gini", "entropy"],
+        }
+    elif name == "forest":
+        est = RandomForestClassifier(
+            n_estimators=200, max_depth=max_depth, min_samples_leaf=2,
+            class_weight="balanced", n_jobs=-1, random_state=seed)
+        grid = {
+            "n_estimators": [100, 300],
+            "max_depth": [10, 20, None],
+            "min_samples_leaf": [1, 5],
+        }
+    else:
+        raise ValueError(f"Unknown model: {name}")
+    return est, grid
+
+
+def fit_model(est, grid, X_train, y_train, tune, seed):
+    """Plain fit, or grid search with cross-validation on the TRAIN set only."""
+    if not tune:
+        return est.fit(X_train, y_train)
+    search = GridSearchCV(
+        est, grid, scoring="f1_macro", n_jobs=-1,
+        cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=seed))
+    search.fit(X_train, y_train)
+    print(f"  Best params: {search.best_params_} (CV macro-F1 = {search.best_score_:.3f})")
+    return search.best_estimator_
+
+
+# ------------------------------------------------------------ evaluation
+def evaluate(model, X_test, y_test, tag, out_dir):
+    """Print the report, save the confusion matrix, return the macro-F1."""
+    labels = [c for c in VALID_CLASSES if c in model.classes_]
+    y_pred = model.predict(X_test)
+    print(classification_report(y_test, y_pred, labels=labels, zero_division=0))
+
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ConfusionMatrixDisplay.from_predictions(
+        y_test, y_pred, labels=labels, normalize="true",
+        values_format=".2f", cmap="Blues", ax=ax)
+    ax.set_title(f"Confusion matrix (row-normalised) - {tag}")
+    fig.tight_layout()
+    fig.savefig(out_dir / f"confusion_{tag}.png", dpi=150)
+    plt.close(fig)
+
+    return f1_score(y_test, y_pred, average="macro", zero_division=0)
+
+
+# -------------------------------------------------------------- pipeline
+def run(args):
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    df = load_dataset(args.data, args.classes, args.min_count)
+    y = df["spec_class"]
+
+    # One single split, shared by all scenarios, so that scores are comparable.
+    train_idx, test_idx = train_test_split(
+        df.index, test_size=args.test_size, stratify=y, random_state=args.seed)
+
+    scenarios = list(SCENARIOS) if args.scenario == "all" else [args.scenario]
+    summary = {}
+
+    for sc in scenarios:
+        tag = f"{sc}_{args.model}"
+        print(f"\n=== Scenario {sc} | features: {SCENARIOS[sc]} | model: {args.model} ===")
+        X = build_features(df, SCENARIOS[sc])
+        est, grid = make_estimator(args.model, args.seed, args.max_depth)
+        model = fit_model(est, grid, X.loc[train_idx], y.loc[train_idx], args.tune, args.seed)
+
+        summary[sc] = evaluate(model, X.loc[test_idx], y.loc[test_idx], tag, out_dir)
+
+        joblib.dump({
+            "model": model,
+            "features": SCENARIOS[sc],      # names AND order expected by the model
+            "classes": list(model.classes_),
+            "scenario": sc,
+            "model_name": args.model,
+        }, out_dir / f"model_{tag}.joblib")
+
+        if args.model == "tree" and not args.tune:
+            print(f"  Tree depth: {model.get_depth()}, leaves: {model.get_n_leaves()}")
+        ranking = sorted(zip(SCENARIOS[sc], model.feature_importances_), key=lambda t: -t[1])
+        print("  Feature importances:", ", ".join(f"{n}={v:.2f}" for n, v in ranking))
+
+    print("\n=== Summary (macro-F1 on the test set) ===")
+    for sc, score in summary.items():
+        print(f"  Scenario {sc}: {score:.3f}")
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="Train spectral-class classifiers on SDSS DR17 stars.")
+    p.add_argument("--data", default="data/stars_dr17_v2.csv")
+    p.add_argument("--out", default="models", help="output folder for models and figures")
+    p.add_argument("--scenario", choices=list(SCENARIOS) + ["all"], default="all")
+    p.add_argument("--model", choices=["tree", "forest"], default="tree")
+    p.add_argument("--classes", nargs="+", default=None, help="e.g. --classes B A F G")
+    p.add_argument("--min-count", type=int, default=50, help="drop classes with fewer samples")
+    p.add_argument("--max-depth", type=int, default=8, help="used when --tune is off")
+    p.add_argument("--tune", action="store_true", help="GridSearchCV (slower)")
+    p.add_argument("--test-size", type=float, default=0.2)
+    p.add_argument("--seed", type=int, default=42)
+    return p.parse_args()
+
+
+if __name__ == "__main__":
+    run(parse_args())
