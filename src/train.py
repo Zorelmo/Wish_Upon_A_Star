@@ -24,12 +24,12 @@ from .features import SCENARIOS, build_features
 
 
 # ---------------------------------------------------------------- models
-def make_estimator(name, seed, max_depth):
+def make_estimator(name, seed, max_depth, class_weight):
     """Return (estimator, hyperparameter grid for GridSearchCV)."""
     if name == "tree":
         est = DecisionTreeClassifier(
             max_depth=max_depth, min_samples_leaf=5,
-            class_weight="balanced", random_state=seed)
+            class_weight=class_weight, random_state=seed)
         grid = {
             "max_depth": [4, 6, 8, 10, 15, None],
             "min_samples_leaf": [1, 5, 20, 50],
@@ -38,7 +38,7 @@ def make_estimator(name, seed, max_depth):
     elif name == "forest":
         est = RandomForestClassifier(
             n_estimators=200, max_depth=max_depth, min_samples_leaf=2,
-            class_weight="balanced", n_jobs=-1, random_state=seed)
+            class_weight=class_weight, n_jobs=-1, random_state=seed)
         grid = {
             "n_estimators": [100, 300],
             "max_depth": [10, 20, None],
@@ -110,14 +110,19 @@ def run(args):
     train_idx, test_idx = train_test_split(
         df.index, test_size=args.test_size, stratify=y, random_state=args.seed)
 
+    # Reference point: accuracy of always predicting the most frequent class.
+    shares = y.loc[test_idx].value_counts(normalize=True)
+    print(f"Majority-class baseline: always '{shares.index[0]}' -> accuracy {shares.iloc[0]:.3f}")
+
+    class_weight = None if args.class_weight == "none" else "balanced"
     scenarios = list(SCENARIOS) if args.scenario == "all" else [args.scenario]
     summary = {}
 
     for sc in scenarios:
-        tag = f"{sc}_{args.model}"
+        tag = f"{sc}_{args.model}" + ("_nocw" if class_weight is None else "")
         print(f"\n=== Scenario {sc} | features: {SCENARIOS[sc]} | model: {args.model} ===")
         X = build_features(df, SCENARIOS[sc])
-        est, grid = make_estimator(args.model, args.seed, args.max_depth)
+        est, grid = make_estimator(args.model, args.seed, args.max_depth, class_weight)
         model = fit_model(est, grid, X.loc[train_idx], y.loc[train_idx], args.tune, args.seed)
 
         summary[sc] = evaluate(model, X.loc[test_idx], y.loc[test_idx], tag, out_dir)
@@ -152,6 +157,8 @@ def parse_args():
     p.add_argument("--classes", nargs="+", default=None, help="e.g. --classes B A F G")
     p.add_argument("--min-count", type=int, default=50, help="drop classes with fewer samples")
     p.add_argument("--max-depth", type=int, default=8, help="used when --tune is off")
+    p.add_argument("--class-weight", choices=["balanced", "none"], default="balanced",
+                   help="balanced favours rare classes (lower accuracy); none keeps natural frequencies")
     p.add_argument("--tune", action="store_true", help="GridSearchCV (slower)")
     p.add_argument("--test-size", type=float, default=0.2)
     p.add_argument("--seed", type=int, default=42)
