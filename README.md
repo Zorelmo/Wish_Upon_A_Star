@@ -4,6 +4,15 @@
 
 ![Wish Upon A Star — 3D Observatory UI](assets/screenshot.png)
 
+## Quick Start (Windows Release — No Python Required)
+
+1. Go to the **[Releases](../../releases)** page and download `WishUponAStar-Windows-x64.zip`.
+2. Extract the entire ZIP archive to a folder of your choice.
+3. Open the extracted `WishUponAStar` folder and double-click **`WishUponAStar.exe`**.
+
+> **Note:** Requires Windows 10/11 and an internet connection (for Three.js and fonts). Because the executable is unsigned, Windows Defender SmartScreen may show a warning on first launch—click **More info** → **Run anyway**.
+
+
 ## Collection of the data
 
 Get the dataset from [CasJobs](https://mastweb.stsci.edu/mcasjobs/) by selecting in the query tab (after login) the context `SDSSDR17` and inputting this command :
