@@ -12,6 +12,7 @@ VALID_CLASSES = list("OBAFGKM")           # MK spectral classes, hot -> cold
 ID_COLUMNS = ["plate", "mjd", "fiberid"]  # identify one spectrum (never features)
 BANDS = list("ugriz")
 DERED_COLUMNS = [f"dered_{b}" for b in BANDS]
+ERR_COLUMNS = [f"modelmagerr_{b}" for b in BANDS]
 MAG_MIN, MAG_MAX = 0.0, 35.0              # physically plausible magnitude range
 
 
@@ -62,6 +63,19 @@ def filter_signal_to_noise(df, column, min_sn):
     df = df[df[column] >= min_sn]
     print(f"S/N filter ({column} >= {min_sn}): {before} -> {len(df)} rows")
     return df
+    
+def filter_mag_err(df, max_mag_err):
+    """Keep only stars whose magnitude error is <= max_mag_err in all 5 bands."""
+    missing = [c for c in ERR_COLUMNS if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing error columns in the CSV: {missing}")
+    max_err = df[ERR_COLUMNS].max(axis=1)
+    print("Distribution of max(modelMagErr_u..z):")
+    print(max_err.describe(percentiles=[0.25, 0.5, 0.75]).round(4).to_string())
+    before = len(df)
+    df = df[max_err <= max_mag_err]
+    print(f"Photometric error filter (all bands <= {max_mag_err}): {before} -> {len(df)} rows")
+    return df
 
 
 def select_classes(df, keep=None, min_count=50):
@@ -80,7 +94,8 @@ def select_classes(df, keep=None, min_count=50):
     return df
 
 
-def load_dataset(path, keep_classes=None, min_count=50, min_sn=None, sn_column="snmedian"):
+def load_dataset(path, keep_classes=None, min_count=50, min_sn=None,
+                 sn_column="snmedian", max_mag_err=None):
     """Full data pipeline. Returns a DataFrame ready for feature building."""
     df = load_raw(path)
     check_columns(df)
@@ -89,6 +104,8 @@ def load_dataset(path, keep_classes=None, min_count=50, min_sn=None, sn_column="
     df = clean(df)
     if min_sn is not None:
         df = filter_signal_to_noise(df, sn_column.lower(), min_sn)
+    if max_mag_err is not None:
+        df = filter_mag_err(df, max_mag_err)
     df = select_classes(df, keep_classes, min_count)
     # Expose the dereddened magnitudes under the short names used everywhere else.
     df = df.rename(columns={f"dered_{b}": b for b in BANDS})
