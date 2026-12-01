@@ -4,16 +4,22 @@ Get the dataset from [CasJobs](https://mastweb.stsci.edu/mcasjobs/) by selecting
 
 ```sql
 SELECT
-    plate, mjd, fiberID, class, subClass,
-    dered_u, dered_g, dered_r, dered_i, dered_z,
-    modelMag_u, modelMag_g, modelMag_r, modelMag_i, modelMag_z
-INTO MyDB.stars_dr17
-FROM SpecPhotoAll
-WHERE class = 'STAR'
-  AND subClass <> ''
-  AND zWarning = 0
-  AND scienceprimary = 1
-  AND modelMag_u > -100 AND modelMag_g > -100
-  AND modelMag_r > -100 AND modelMag_i > -100
-  AND modelMag_z > -100
+    s.plate, s.mjd, s.fiberID, s.ra, s.dec, s.class, s.subClass,
+    s.dered_u, s.dered_g, s.dered_r, s.dered_i, s.dered_z,
+    s.modelMag_u, s.modelMag_g, s.modelMag_r, s.modelMag_i, s.modelMag_z,
+    p.teffadop, p.loggadop, p.fehadop
+INTO MyDB.stars_dr17_v2
+FROM SpecPhotoAll s
+LEFT JOIN sppParams p
+    ON p.plate = s.plate AND p.mjd = s.mjd AND p.fiberid = s.fiberID
+WHERE s.class = 'STAR'
+  AND s.subClass <> ''
+  AND s.zWarning = 0
+  AND s.scienceprimary = 1
+  AND s.modelMag_u > -100 AND s.modelMag_g > -100
+  AND s.modelMag_r > -100 AND s.modelMag_i > -100
+  AND s.modelMag_z > -100
+  AND s.dered_u > -100 AND s.dered_g > -100
+  AND s.dered_r > -100 AND s.dered_i > -100
+  AND s.dered_z > -100
 ```
