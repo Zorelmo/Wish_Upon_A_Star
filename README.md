@@ -23,3 +23,15 @@ WHERE s.class = 'STAR'
   AND s.dered_r > -100 AND s.dered_i > -100
   AND s.dered_z > -100
 ```
+
+Download an .csv file of the output and put it in the data/ folder
+
+# Python packages to use.
+
+| Package | Use |
+|---------|-----|
+| numpy | numerical computing |
+| pandas | loading and cleaning the dataset |
+| scikit-learn | decision trees, random forest, evaluation |
+| matplotlib | plots (confusion matrix, depth curves, tree) |
+| joblib | saving and loading the trained model |
