@@ -4,9 +4,14 @@
 
 ![Wish Upon A Star — 3D Observatory UI](assets/screenshot.png)
 
+## Quick Start vs. Local Training
+
+* **Quick Start (Standalone Release):** Ready to run with no Python install, dataset download, or training required. Bundles the pre-trained 13-class Random Forest model and a slim curated catalog (up to 1,000 stars per class) for fast startup.
+* **Local Setup & Retraining (From Source):** Requires Python and downloading the full SDSS DR17 dataset (~880k stars) from CasJobs. Use this if you want to browse the full catalog, train custom models or feature scenarios, tune probability thresholds, or use the CLI tools.
+
 ## Quick Start (No Python Required)
 
-Download the latest archive from the **[Releases](../../releases)** page:
+Download the latest archive from the [**Releases**](../../releases) page:
 
 * **Windows (`WishUponAStar-v1.1-Windows-x64.zip`):** Extract the ZIP and run `WishUponAStar.exe`.
 * **Linux (`WishUponAStar-v1.1-Linux-x64.tar.gz`):** Extract with `tar -xzf WishUponAStar-v1.1-Linux-x64.tar.gz` and run `./WishUponAStar/WishUponAStar`.
@@ -15,7 +20,7 @@ Download the latest archive from the **[Releases](../../releases)** page:
 
 ## Collection of the data
 
-Get the dataset from [CasJobs](https://mastweb.stsci.edu/mcasjobs/) by selecting the `SDSSDR17` context in the query tab and running:
+Get the full dataset from [CasJobs](https://mastweb.stsci.edu/mcasjobs/) by selecting the `SDSSDR17` context in the query tab and running:
 
 ```sql
 SELECT
@@ -47,7 +52,7 @@ Download the output as a `.csv` and save it to `data/stars_dr17_err.csv`.
 ## Python packages
 
 | Package | Use |
-|---------|-----|
+| ----- | ----- |
 | numpy | numerical computing |
 | pandas | loading and cleaning the dataset |
 | scikit-learn | decision trees, random forest, evaluation |
@@ -120,7 +125,7 @@ python -m src.app --data data/stars_dr17_err.csv --model models/all13_forest/mod
 ### Keyboard shortcuts
 
 | Key | Action |
-|-----|--------|
+| ----- | ----- |
 | `R` | Pick a random star (balanced across active filters) |
 | `[` / `]` or `Left` / `Right` | Previous / next star |
 | `/` | Focus star `#` input |
