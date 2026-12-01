@@ -555,16 +555,18 @@ class StarObservatoryAPI:
         i_z = (i_mag - z) if (i_mag is not None and z is not None) else None
 
         teff_measured = _safe_float(row.get("teffadop"), min_valid=0.0)
-        # SEGUE sppParams Teff is unreliable for ultra-cool L/T, WD, CV, and O templates
+        # Always derive physical properties & 3D rendering from the star's real SDSS class
+        # (true_cls), never from a potentially mismatched model prediction (pred_cls).
+        # SEGUE sppParams Teff is unreliable for ultra-cool L/T, WD, CV, and O templates.
         trust_teff = (
             teff_measured is not None
-            and pred_cls not in ("L", "T", "WD", "CV", "O", "CARBON")
+            and true_cls not in ("L", "T", "WD", "CV", "O", "CARBON")
         )
         if trust_teff:
             teff_effective = teff_measured
             teff_source = "SDSS sppParams"
         else:
-            teff_effective = estimate_teff_from_color(g_r, r_i, pred_cls)
+            teff_effective = estimate_teff_from_color(g_r, r_i, true_cls)
             teff_source = "Class / color model"
 
         logg = _safe_float(row.get("loggadop"), min_valid=-100.0)
@@ -573,11 +575,11 @@ class StarObservatoryAPI:
         ra = _safe_float(row.get("ra"))
         dec = _safe_float(row.get("dec"))
 
-        size_info = classify_size(logg, pred_cls)
+        size_info = classify_size(logg, true_cls)
         radius_solar, lum_solar, radius_from_logg = estimate_radius_and_luminosity(
-            teff_effective, logg, pred_cls
+            teff_effective, logg, true_cls
         )
-        rgb, hex_color = kelvin_to_rgb(teff_effective, pred_cls)
+        rgb, hex_color = kelvin_to_rgb(teff_effective, true_cls)
 
         return {
             "index": int(idx),
@@ -598,7 +600,7 @@ class StarObservatoryAPI:
             },
             "size": size_info,
             "physics": {
-                "spec_class": pred_cls,
+                "spec_class": true_cls,
                 "teff_k": float(teff_effective),
                 "teff_measured": bool(trust_teff),
                 "teff_source": teff_source,
@@ -608,7 +610,7 @@ class StarObservatoryAPI:
                 "radius_solar": float(radius_solar),
                 "luminosity_solar": float(lum_solar),
                 "radius_from_logg": bool(radius_from_logg),
-                "has_accretion_disk": pred_cls == "CV",
+                "has_accretion_disk": true_cls == "CV",
                 "color_rgb": rgb,
                 "color_hex": hex_color,
             },

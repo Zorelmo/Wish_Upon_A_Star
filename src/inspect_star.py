@@ -81,7 +81,7 @@ def display_star(df, idx, bundle, thresholds):
     print("  [Classification]")
     print(f"    Predicted class       : {pred_cls}  ({match} — SDSS label: {row['subclass']})")
     print(f"    Top probabilities     : {probs}")
-    print(f"    Size class            : {classify_size(logg, pred_cls)}")
+    print(f"    Size class            : {classify_size(logg, true_cls)}")
     print("=" * 68)
 
 
