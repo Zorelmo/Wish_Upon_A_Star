@@ -103,7 +103,7 @@ def run(args):
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    df = load_dataset(args.data, args.classes, args.min_count, args.min_sn, args.sn_column)
+    df = load_dataset(args.data, args.classes, args.min_count, args.min_sn, args.sn_column, args.max_mag_err)
     y = df["spec_class"]
 
     # One single split, shared by all scenarios, so that scores are comparable.
@@ -160,6 +160,8 @@ def parse_args():
                    help="keep only spectra with signal-to-noise >= this value (needs the column in the CSV)")
     p.add_argument("--sn-column", default="snmedian",
                    help="name of the signal-to-noise column in the CSV (case-insensitive)")
+    p.add_argument("--max-mag-err", type=float, default=None,
+                   help="keep only stars with modelMagErr <= this value in all 5 bands")
     p.add_argument("--max-depth", type=int, default=8, help="used when --tune is off")
     p.add_argument("--class-weight", choices=["balanced", "none"], default="balanced",
                    help="balanced favours rare classes (lower accuracy); none keeps natural frequencies")
