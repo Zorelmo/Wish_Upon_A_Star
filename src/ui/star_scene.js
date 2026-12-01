@@ -732,16 +732,16 @@ export class StarScene {
   setStarPhysics(physics) {
     const specClass = physics.spec_class || 'G';
     const teff = physics.teff_k || 5778;
-    const radiusSolar = Math.max(0.01, physics.radius_solar || 1.0);
+    const radiusSolar = Math.max(0.007, physics.radius_solar || 1.0);
     const lumSolar = Math.max(1e-5, physics.luminosity_solar || 1.0);
 
-    // Log-compressed visual radius: spans WD (0.013 R_sun) -> Brown Dwarf -> Dwarf -> Giant
-    const logR = Math.log2(radiusSolar);
-    const visualRadius = THREE.MathUtils.clamp(1.18 + 0.17 * logR, 0.58, 2.05);
+    // Smooth monotonic log mapping across 4.5+ decades (0.008 R_sun WD -> 350 R_sun Supergiant)
+    // without hard-clamping individual stars inside T/L/WD or O/Giant classes.
+    const logR = Math.log2(radiusSolar); // ~ -7.0 (WD) .. 0 (Sun) .. +8.5 (Supergiant)
+    const visualRadius = THREE.MathUtils.clamp(1.18 + 0.115 * logR, 0.36, 2.28);
 
-    // Sun reference relative visual size (power-compressed so both spheres stay legible)
-    const sunRatio = Math.pow(1.0 / radiusSolar, 0.28);
-    const sunVisualRadius = THREE.MathUtils.clamp(visualRadius * sunRatio, 0.22, 1.85);
+    // Sun reference relative visual size (strictly monotonic with 1 / radiusSolar)
+    const sunVisualRadius = THREE.MathUtils.clamp(1.18 - 0.115 * logR, 0.22, 1.98);
 
     // Intrinsic luminosity drives radiance and coronal extent (brown dwarfs stay dim & ember-like)
     const logL = Math.log10(lumSolar);

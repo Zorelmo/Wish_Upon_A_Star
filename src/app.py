@@ -13,6 +13,7 @@ import functools
 import http.server
 import inspect
 import math
+import re
 import socketserver
 import threading
 from pathlib import Path
@@ -139,39 +140,90 @@ def _safe_int(val):
         return None
 
 
-def estimate_teff_from_color(g_r, r_i, spec_class):
-    """Estimate effective temperature (K) from dereddened SDSS colors & class."""
+def parse_subtype_number(subclass_raw, spec_class):
+    """Extract numeric spectral subtype (0.0..9.5) from strings like 'O5', 'T2', 'L5', 'F9'."""
+    if not subclass_raw or spec_class not in ("O", "B", "A", "F", "G", "K", "M", "L", "T"):
+        return None
+    s = str(subclass_raw).strip().upper()
+    m = re.match(rf"^{re.escape(spec_class)}(\d(?:\.\d)?)", s)
+    if m:
+        return float(m.group(1))
+    return None
+
+
+def deterministic_unit_spread(plate, mjd, fiber, idx):
+    """Deterministic per-star value in [-1.0, 1.0] from SDSS ID (prevents identical clones)."""
+    p = int(plate) if plate is not None else 0
+    m = int(mjd) if mjd is not None else 0
+    f = int(fiber) if fiber is not None else int(idx)
+    h = (p * 73856093) ^ (m * 19349663) ^ (f * 83492791) ^ (int(idx) * 2654435761)
+    h = ((h >> 16) ^ h) & 0xFFFFFFFF
+    return (h / 2147483647.5) - 1.0
+
+
+def estimate_teff_from_color(g_r, r_i, i_z, spec_class, subtype_num=None, spread=0.0):
+    """Estimate effective temperature (K) from SDSS colors, subtype digit, and class."""
     if spec_class == "L":
-        return 1800.0
+        # L0 (~2250 K) -> L9 (~1350 K), refined by i-z redness and tiny per-star spread
+        base = 2250.0 - 95.0 * subtype_num if subtype_num is not None else 1820.0
+        if i_z is not None:
+            base += max(-180.0, min(180.0, (1.45 - i_z) * 160.0))
+        return float(max(1300.0, min(2350.0, base + spread * 45.0)))
+
     if spec_class == "T":
-        return 1050.0
+        # T0 (~1350 K) -> T8 (~750 K), refined by i-z / r-i color and tiny per-star spread
+        base = 1320.0 - 70.0 * subtype_num if subtype_num is not None else 1040.0
+        if i_z is not None:
+            base += max(-140.0, min(140.0, (1.90 - i_z) * 110.0))
+        elif r_i is not None:
+            base += max(-120.0, min(120.0, (2.10 - r_i) * 90.0))
+        return float(max(720.0, min(1380.0, base + spread * 35.0)))
+
     if spec_class == "CARBON":
-        return 3000.0
+        # Carbon stars span roughly 2400 K - 3700 K depending on redness (g-r, r-i)
+        base = 3150.0
+        if g_r is not None:
+            base -= max(-450.0, min(550.0, (g_r - 1.6) * 320.0))
+        if r_i is not None:
+            base -= max(-250.0, min(250.0, (r_i - 0.7) * 220.0))
+        return float(max(2350.0, min(3750.0, base + spread * 65.0)))
+
+    if spec_class == "O":
+        # O2 (~44,000 K) -> O9 (~30,500 K); for 'OB' templates use g-r smoothly
+        if subtype_num is not None:
+            base = 46000.0 - 1750.0 * subtype_num
+        else:
+            gr_val = g_r if g_r is not None else -0.30
+            # Bluer (more negative g-r) -> hotter O star
+            base = 32500.0 + max(-5500.0, min(9500.0, (-0.30 - gr_val) * 16000.0))
+        return float(max(26500.0, min(44000.0, base + spread * 750.0)))
 
     if g_r is None:
-        return {
-            "O": 32000.0, "B": 15000.0, "A": 8600.0, "F": 6400.0,
-            "G": 5650.0, "K": 4450.0, "M": 3300.0, "WD": 16000.0,
-            "CV": 14000.0,
+        base = {
+            "B": 15000.0, "A": 8600.0, "F": 6400.0,
+            "G": 5650.0, "K": 4450.0, "M": 3300.0,
+            "WD": 16000.0, "CV": 14000.0,
         }.get(spec_class, SOLAR_TEFF)
+        return float(base * (1.0 + 0.03 * spread))
 
     # For cool M stars, r-i tracks temperature better than saturated g-r
     if spec_class == "M" and r_i is not None and r_i > 0.5:
         teff = 4050.0 - 520.0 * min(r_i, 2.8)
-        return float(max(2550.0, min(3900.0, teff)))
+        return float(max(2550.0, min(3900.0, teff + spread * 35.0)))
 
     bv = 0.98 * g_r + 0.22
     denom1 = max(0.22, 0.92 * bv + 1.70)
     denom2 = max(0.14, 0.92 * bv + 0.62)
     teff = 4600.0 * (1.0 / denom1 + 1.0 / denom2)
 
-    if spec_class == "O":
-        return float(max(26000.0, min(36000.0, teff * 1.45)))
     if spec_class == "WD":
-        return float(max(7000.0, min(32000.0, teff * 1.2)))
+        # Hot blue WDs vs cooler WDs mapped continuously from g-r
+        wd_t = 14500.0 + max(-7500.0, min(17500.0, (-0.10 - g_r) * 26000.0))
+        return float(max(6800.0, min(33000.0, 0.55 * wd_t + 0.45 * teff * 1.15 + spread * 350.0)))
     if spec_class == "CV":
-        return float(max(8500.0, min(26000.0, teff * 1.15)))
-    return float(max(2600.0, min(34000.0, teff)))
+        cv_t = 13500.0 + max(-5000.0, min(12500.0, (0.05 - g_r) * 16000.0))
+        return float(max(7500.0, min(28000.0, 0.55 * cv_t + 0.45 * teff * 1.1 + spread * 300.0)))
+    return float(max(2600.0, min(34000.0, teff + spread * 40.0)))
 
 
 def classify_size_key(logg, spec_class):
@@ -199,27 +251,40 @@ def classify_size(logg, spec_class):
     return dict(SIZE_META[classify_size_key(logg, spec_class)])
 
 
-def estimate_radius_and_luminosity(teff, logg, spec_class):
-    """Estimate R/R_sun and L/L_sun across all 13 stellar & substellar classes."""
+def estimate_radius_and_luminosity(teff, logg, spec_class, subtype_num=None,
+                                   g_r=None, r_i=None, spread=0.0):
+    """Estimate R/R_sun and L/L_sun across all 13 classes with realistic per-star variation."""
     if spec_class == "WD":
-        radius = 0.013  # Earth-sized degenerate remnant (~0.013 R_sun)
+        # White dwarfs range ~0.008 - 0.022 R_sun; hotter/younger WDs are slightly inflated
+        t_term = (max(6500.0, min(34000.0, teff)) - 14000.0) / 20000.0
+        radius = 0.0132 * (1.0 + 0.24 * t_term + 0.16 * spread)
+        radius = float(max(0.008, min(0.022, radius)))
         lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
-        return float(radius), float(lum), False
+        return radius, float(lum), False
 
     if spec_class == "L":
-        radius = 0.10
+        # L brown dwarfs span ~0.084 - 0.128 R_sun; warmer early-L are slightly larger
+        t_norm = (teff - 1800.0) / 500.0
+        radius = 0.104 * (1.0 + 0.13 * t_norm + 0.07 * spread)
+        radius = float(max(0.082, min(0.132, radius)))
         lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
-        return float(radius), float(lum), False
+        return radius, float(lum), False
 
     if spec_class == "T":
-        radius = 0.09
+        # T brown dwarfs span ~0.074 - 0.108 R_sun; cooler late-T contract slightly
+        t_norm = (teff - 1050.0) / 350.0
+        radius = 0.090 * (1.0 + 0.11 * t_norm + 0.07 * spread)
+        radius = float(max(0.072, min(0.112, radius)))
         lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
-        return float(radius), float(lum), False
+        return radius, float(lum), False
 
     if spec_class == "CV":
-        radius = 0.18  # Representative compact binary / inner disk core scale
+        # Representative compact binary / inner disk photospheric scale (~0.11 - 0.28 R_sun)
+        t_norm = (teff - 14000.0) / 10000.0
+        radius = 0.18 * (1.0 + 0.28 * t_norm + 0.14 * spread)
+        radius = float(max(0.10, min(0.30, radius)))
         lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4) * 3.5
-        return float(radius), float(lum), False
+        return radius, float(lum), False
 
     base_mass = {
         "O": 22.0, "B": 5.5, "A": 2.0, "F": 1.35,
@@ -227,12 +292,34 @@ def estimate_radius_and_luminosity(teff, logg, spec_class):
     }.get(spec_class, 1.1)
 
     if logg is None:
-        approx_r = {
-            "O": 10.5, "B": 3.6, "A": 1.75, "F": 1.3,
-            "G": 1.0, "K": 0.78, "M": 0.38, "CARBON": 65.0, "OTHER": 1.2,
-        }.get(spec_class, 1.0)
-        lum = (approx_r ** 2) * ((teff / SOLAR_TEFF) ** 4)
-        return float(approx_r), float(lum), False
+        # Modulate fallback radius by temperature, subtype digit, and redness so stars vary naturally
+        ref_r, ref_teff, exp = {
+            "O": (10.5, 33000.0, 1.35),
+            "B": (3.6, 15000.0, 0.95),
+            "A": (1.75, 8600.0, 0.85),
+            "F": (1.30, 6400.0, 0.80),
+            "G": (1.00, 5778.0, 0.75),
+            "K": (0.78, 4450.0, 0.75),
+            "M": (0.38, 3300.0, 1.10),
+            "CARBON": (72.0, 3050.0, -1.35),  # cooler/redder AGB carbon giants are larger
+            "OTHER": (1.20, 5778.0, 0.85),
+        }.get(spec_class, (1.0, SOLAR_TEFF, 0.8))
+
+        ratio = max(0.55, min(2.1, (teff / ref_teff) ** exp))
+        radius = ref_r * ratio
+
+        if spec_class == "O" and subtype_num is not None:
+            # Blend with O-subtype sequence: O2 (~16 R_sun) -> O9 (~7.4 R_sun)
+            sub_r = max(6.8, 18.0 - 1.15 * subtype_num)
+            radius = 0.55 * sub_r + 0.45 * radius
+
+        if spec_class == "CARBON" and r_i is not None:
+            radius *= max(0.75, min(1.45, 1.0 + 0.25 * (r_i - 0.7)))
+
+        radius *= (1.0 + 0.08 * spread)
+        radius = float(max(0.14, min(320.0, radius)))
+        lum = (radius ** 2) * ((teff / SOLAR_TEFF) ** 4)
+        return radius, float(lum), False
 
     mass = base_mass
     if logg < 3.5:
@@ -554,6 +641,12 @@ class StarObservatoryAPI:
         r_i = (r - i_mag) if (r is not None and i_mag is not None) else None
         i_z = (i_mag - z) if (i_mag is not None and z is not None) else None
 
+        plate_id = _safe_int(row.get("plate"))
+        mjd_id = _safe_int(row.get("mjd"))
+        fiber_id = _safe_int(row.get("fiberid"))
+        subtype_num = parse_subtype_number(subclass_raw, true_cls)
+        spread = deterministic_unit_spread(plate_id, mjd_id, fiber_id, idx)
+
         teff_measured = _safe_float(row.get("teffadop"), min_valid=0.0)
         # Always derive physical properties & 3D rendering from the star's real SDSS class
         # (true_cls), never from a potentially mismatched model prediction (pred_cls).
@@ -566,7 +659,9 @@ class StarObservatoryAPI:
             teff_effective = teff_measured
             teff_source = "SDSS sppParams"
         else:
-            teff_effective = estimate_teff_from_color(g_r, r_i, true_cls)
+            teff_effective = estimate_teff_from_color(
+                g_r, r_i, i_z, true_cls, subtype_num=subtype_num, spread=spread
+            )
             teff_source = "Class / color model"
 
         logg = _safe_float(row.get("loggadop"), min_valid=-100.0)
@@ -577,7 +672,8 @@ class StarObservatoryAPI:
 
         size_info = classify_size(logg, true_cls)
         radius_solar, lum_solar, radius_from_logg = estimate_radius_and_luminosity(
-            teff_effective, logg, true_cls
+            teff_effective, logg, true_cls,
+            subtype_num=subtype_num, g_r=g_r, r_i=r_i, spread=spread
         )
         rgb, hex_color = kelvin_to_rgb(teff_effective, true_cls)
 
