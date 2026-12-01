@@ -1,4 +1,10 @@
-# Collection of the data
+# Wish Upon A Star
+
+**Wish Upon A Star** is a stellar classification and interactive 3D visualization desktop application built on the **SDSS DR17** spectroscopic catalog. It trains machine learning models (Decision Trees and Random Forests) to classify stars across **13 spectral types** using only photometric color indices (`u-g`, `g-r`, `r-i`, `i-z`), and renders each star in a native **3D Observatory** (`pywebview` + Three.js) driven by real astrophysical properties—effective temperature ($T_{\text{eff}}$), surface gravity ($\log g$), estimated radius and luminosity, blackbody color, animated surface convection, corona, and an optional $1\,R_\odot$ Sun scale comparison.
+
+![Wish Upon A Star — 3D Observatory UI](assets/screenshot.png)
+
+## Collection of the data
 
 Get the dataset from [CasJobs](https://mastweb.stsci.edu/mcasjobs/) by selecting in the query tab (after login) the context `SDSSDR17` and inputting this command :
 
@@ -29,7 +35,7 @@ WHERE s.class = 'STAR'
 
 Download a `.csv` file of the output and put it in `data/stars_dr17_err.csv`.
 
-# Python packages to use
+## Python packages to use
 
 | Package | Use |
 |---------|-----|
@@ -47,7 +53,7 @@ pip install -r requirements.txt
 pip install pywebview
 ```
 
-# Supported classes
+## Supported classes
 
 The pipeline maps SDSS DR17 `subClass` labels into **13 spectral classes** :
 
@@ -55,9 +61,9 @@ The pipeline maps SDSS DR17 `subClass` labels into **13 spectral classes** :
 * **Ultracool / Brown dwarfs :** `L`, `T`
 * **Exotic & compact objects :** `WD` (White Dwarfs), `CARBON` (Carbon stars), `CV` (Cataclysmic Variables), `OTHER`
 
-Size / luminosity classes (`Main-Sequence Dwarf (V)`, `Subgiant (IV)`, `Giant (III)`, `Supergiant / Hypergiant (I–II)`, plus `White Dwarf (D)`, `Brown Dwarf`, `Compact Binary (CV)`, and `Carbon Giant`) are derived from `loggadop` and the spectral classification.
+Size / luminosity classes (`Main-Sequence Dwarf (V)`, `Subgiant (IV)`, `Giant (III)`, `Supergiant / Hypergiant (I-II)`, plus `White Dwarf (D)`, `Brown Dwarf`, `Compact Binary (CV)`, and `Carbon Giant`) are derived from `loggadop` and the spectral classification.
 
-# Training the models
+## Training the models
 
 Run from the root of the project.
 
@@ -75,7 +81,7 @@ python -m src.train --data data/stars_dr17_err.csv --max-mag-err 0.05 --scenario
 
 Models (`.joblib`), confusion matrices (`.png`), and test predictions (`.csv`) are saved in the `--out` folder.
 
-# Tuning thresholds (optional)
+## Tuning thresholds (optional)
 
 Tune probability thresholds on the saved test predictions to recover recall on under-predicted classes (e.g. `G` and `B`) :
 
@@ -85,7 +91,7 @@ python -m src.thresholds --pred models/all13_forest/test_predictions_B_forest_no
 
 This saves `thresholds_B_forest_nocw.json` and the corresponding plots next to the predictions file.
 
-# Launching the 3D Observatory (Desktop UI)
+## Launching the 3D Observatory (Desktop UI)
 
 Launch the interactive 3D desktop window (automatically loads `data/stars_dr17_err.csv`, `models/all13_forest/model_B_forest_nocw.joblib`, its matching `err_bands` filter, and thresholds if present) :
 
@@ -99,7 +105,7 @@ To specify a custom model or dataset :
 python -m src.app --data data/stars_dr17_err.csv --model models/all13_forest/model_B_forest_nocw.joblib --thresholds models/all13_forest/thresholds_B_forest_nocw.json
 ```
 
-## Using the UI window
+### Using the UI window
 
 * **Selecting stars (Header bar) :** Click **Random** (or press `R`) to pick a random star from the catalog, type a specific star number into the `#` index field and press `Enter`, or step backward/forward through the catalog with `[` and `]`.
 * **3D Viewport (Mouse controls) :** Click and drag to orbit around the star, scroll to zoom in/out, and press `0` to smoothly reset the camera framing. Floating labels above the spheres identify the star's `#` index and the `Sun` reference when enabled.
@@ -115,15 +121,15 @@ python -m src.app --data data/stars_dr17_err.csv --model models/all13_forest/mod
 | Key | Action |
 |-----|--------|
 | `R` | Select a random star (respecting active class / size filters) |
-| `[` / `]` or `←` / `→` | Step to the previous / next star in the catalog |
+| `[` / `]` or `Left` / `Right` | Step to the previous / next star in the catalog |
 | `/` | Focus the star `#` index input |
-| `S` | Toggle the `1 R☉` Sun comparison sphere |
+| `S` | Toggle the $1\,R_\odot$ Sun comparison sphere |
 | `Space` | Pause / resume surface convection and rotation |
 | `I` | Collapse / expand the telemetry panel |
 | `0` | Reset camera framing |
 | `?` | Show shortcuts reference |
 
-# CLI Star Inspector & Predicting
+## CLI Star Inspector & Predicting
 
 Inspect a random or numbered star directly in the terminal (interactive mode) :
 
