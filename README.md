@@ -7,9 +7,11 @@ SELECT
     s.plate, s.mjd, s.fiberID, s.ra, s.dec, s.class, s.subClass,
     s.dered_u, s.dered_g, s.dered_r, s.dered_i, s.dered_z,
     s.modelMag_u, s.modelMag_g, s.modelMag_r, s.modelMag_i, s.modelMag_z,
-    p.teffadop, p.loggadop, p.fehadop
-INTO MyDB.stars_dr17_v2
+    p.teffadop, p.loggadop, p.fehadop,
+    o.snMedian, o.rChi2
+INTO MyDB.stars_dr17_sn
 FROM SpecPhotoAll s
+JOIN SpecObjAll o ON o.specObjID = s.specObjID
 LEFT JOIN sppParams p
     ON p.plate = s.plate AND p.mjd = s.mjd AND p.fiberid = s.fiberID
 WHERE s.class = 'STAR'
