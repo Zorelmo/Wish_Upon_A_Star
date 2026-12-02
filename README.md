@@ -2,7 +2,9 @@
 
 **Wish Upon A Star** is a stellar spectral classifier and 3D visualizer built on the **SDSS DR17** catalog. It classifies stars into **13 spectral types** from photometric color indices (`u-g`, `g-r`, `r-i`, `i-z`) using Decision Trees and Random Forests, and displays them in a desktop app (`pywebview` + Three.js) with an interactive H-R diagram.
 
-![Wish Upon A Star — 3D Observatory UI](assets/screenshot.png)
+![Wish Upon A Star — 3D Observatory UI](assets/screenshot_v1.1a.png)
+
+![Wish Upon A Star — 3D Observatory UI](assets/screenshot_v1.1b.png)
 
 ## Quick Start vs. Local Training
 
